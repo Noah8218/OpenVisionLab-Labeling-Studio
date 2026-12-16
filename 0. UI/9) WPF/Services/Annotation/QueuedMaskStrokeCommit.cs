@@ -19,7 +19,7 @@ namespace MvcVisionSystem
             string actionName,
             bool hasActiveCandidates,
             MaskEraserScope eraserScope = MaskEraserScope.VisibleEditable,
-            int selectedSegmentIndex = -1)
+            LabelingSegmentationObject selectedSegment = null)
         {
             Sequence = sequence;
             ImagePath = imagePath ?? string.Empty;
@@ -32,7 +32,7 @@ namespace MvcVisionSystem
             ActionName = string.IsNullOrWhiteSpace(actionName) ? "Mask edit" : actionName;
             HasActiveCandidates = hasActiveCandidates;
             EraserScope = eraserScope;
-            SelectedSegmentIndex = selectedSegmentIndex;
+            SelectedSegment = selectedSegment;
             CreatedTicks = Stopwatch.GetTimestamp();
         }
 
@@ -58,7 +58,7 @@ namespace MvcVisionSystem
 
         public MaskEraserScope EraserScope { get; }
 
-        public int SelectedSegmentIndex { get; }
+        public LabelingSegmentationObject SelectedSegment { get; }
 
         public long CreatedTicks { get; }
     }

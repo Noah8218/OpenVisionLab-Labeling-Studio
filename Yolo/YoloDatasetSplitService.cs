@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace MvcVisionSystem.Yolo
@@ -48,6 +49,33 @@ namespace MvcVisionSystem.Yolo
             if (assignment != null) return new[] { NormalizeAssignmentSplit(assignment.Split) };
             if (settings?.FreezeTestSplit == true && settings.FrozenTestImages?.Any(item => item != null
                 && string.Equals(item.ImageName, imageName?.Trim(), StringComparison.OrdinalIgnoreCase)) == true) return new[] { TestMode };
+            return new[] { SelectDefaultMode(imageName, settings) };
+        }
+
+        internal static Func<string, string> BuildSplitLookup(YoloDatasetSettings settings)
+        {
+            var assignments = (settings?.ImageSplitAssignments ?? Enumerable.Empty<YoloImageSplitAssignment>())
+                .Where(item => item != null)
+                .Select(item => (Name: item.ImageName?.Trim(), Split: NormalizeAssignmentSplit(item.Split)))
+                .Where(item => item.Split.Length > 0)
+                .ToLookup(item => item.Name, item => item.Split, StringComparer.OrdinalIgnoreCase);
+            var frozen = settings?.FreezeTestSplit == true
+                ? (settings.FrozenTestImages ?? Enumerable.Empty<YoloImageSplitAssignment>()).Where(item => item != null)
+                    .Select(item => item.ImageName).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : null;
+
+            return imageName =>
+            {
+                string name = imageName?.Trim();
+                string assigned = assignments[name].FirstOrDefault();
+                if (assigned != null) return assigned;
+
+                return frozen?.Contains(name) == true ? TestMode : SelectDefaultMode(imageName, settings);
+            };
+        }
+
+        private static string SelectDefaultMode(string imageName, YoloDatasetSettings settings)
+        {
             int validationPercent = Math.Clamp(settings?.ValidationPercent ?? 20, 0, 100);
             int testPercent = settings?.FreezeTestSplit == true ? 0 : Math.Clamp(settings?.TestPercent ?? 0, 0, 100);
             if (settings?.FreezeTestSplit == true && settings.TestPercent < 100)
@@ -55,31 +83,35 @@ namespace MvcVisionSystem.Yolo
             int reservedPercent = Math.Clamp(validationPercent + testPercent, 0, 100);
             if (reservedPercent <= 0)
             {
-                return new[] { TrainMode };
+                return TrainMode;
             }
 
             if (testPercent >= 100)
             {
-                return new[] { TestMode };
+                return TestMode;
             }
 
             if (validationPercent >= 100)
             {
-                return new[] { ValidMode };
+                return ValidMode;
             }
 
             uint bucket = StableBucket(imageName, settings?.SplitSeed ?? 17);
             if (bucket < testPercent)
             {
-                return new[] { TestMode };
+                return TestMode;
             }
 
             return bucket < reservedPercent
-                ? new[] { ValidMode }
-                : new[] { TrainMode };
+                ? ValidMode
+                : TrainMode;
         }
 
         public static YoloDatasetSplitPlan BuildPlan(IReadOnlyList<YoloDatasetSplitImage> images, YoloDatasetSettings options)
+            => BuildPlan(images, options, null);
+
+        internal static YoloDatasetSplitPlan BuildPlan(IReadOnlyList<YoloDatasetSplitImage> images, YoloDatasetSettings options,
+            IEnumerable<YoloDatasetSplitImage> metadataBridges)
         {
             ArgumentNullException.ThrowIfNull(images);
             ArgumentNullException.ThrowIfNull(options);
@@ -89,12 +121,12 @@ namespace MvcVisionSystem.Yolo
             var names = new HashSet<string>(images.Select(image => image.ImageName), StringComparer.OrdinalIgnoreCase);
             if (names.Count != images.Count) throw new System.IO.InvalidDataException("Duplicate annotation image identities must be renamed before splitting.");
             var manual = (options.ImageSplitAssignments ?? new()).Where(item => item != null && !item.IsAutomatic).ToArray();
-            if ((options.ImageSplitAssignments ?? new()).Where(item => item != null).GroupBy(item => item.ImageName, StringComparer.OrdinalIgnoreCase)
-                .Any(group => group.Select(item => NormalizeAssignmentSplit(item.Split)).Distinct().Count() > 1))
-                throw new System.IO.InvalidDataException("Saved split assignments conflict for one image identity.");
-            if (manual.Any(item => string.IsNullOrWhiteSpace(item.ImageName) || NormalizeAssignmentSplit(item.Split).Length == 0)
-                || manual.GroupBy(item => item.ImageName, StringComparer.OrdinalIgnoreCase).Any(group => group.Select(item => NormalizeAssignmentSplit(item.Split)).Distinct().Count() > 1))
-                throw new System.IO.InvalidDataException("Saved manual split assignments conflict or are malformed.");
+            ValidateSavedAssignments(options.ImageSplitAssignments);
+            var manualHashes = manual.Where(item => !string.IsNullOrWhiteSpace(item.SourceSha256))
+                .ToLookup(item => item.ImageName, StringComparer.OrdinalIgnoreCase);
+            foreach (YoloDatasetSplitImage image in images)
+                if (manualHashes[image.ImageName].Any(item => !string.Equals(item.SourceSha256, image.SourceSha256, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("A saved manual split assignment refers to replaced image content: " + image.ImagePath);
             var frozen = new HashSet<string>((options.FrozenTestImages ?? new()).Select(item => item?.ImageName ?? string.Empty), StringComparer.OrdinalIgnoreCase);
             if (options.FreezeTestSplit)
             {
@@ -109,29 +141,7 @@ namespace MvcVisionSystem.Yolo
                 && !manual.Any(item => string.Equals(item.ImageName, image.ImageName, StringComparison.OrdinalIgnoreCase) && NormalizeAssignmentSplit(item.Split) == ExcludedMode)))
                 throw new System.IO.InvalidDataException("Stratification needs valid saved labels or a saved anomaly judgement for every included image. Save or repair the labels first.");
 
-            var groupByImage = images.ToDictionary(image => image, image => new List<YoloDatasetSplitImage> { image });
-            var groups = new HashSet<List<YoloDatasetSplitImage>>(groupByImage.Values);
-            // Known lineage keys form connected groups, including shared capture bundles and parent sources.
-            var owners = new Dictionary<string, List<YoloDatasetSplitImage>>(StringComparer.Ordinal);
-            foreach (YoloDatasetSplitImage image in images)
-            {
-                List<YoloDatasetSplitImage> group = groupByImage[image];
-                foreach (string key in image.GroupKeys ?? Array.Empty<string>())
-                {
-                    if (owners.TryGetValue(key, out var other) && !ReferenceEquals(group, other))
-                    {
-                        if (group.Count < other.Count) (group, other) = (other, group);
-                        group.AddRange(other);
-                        groups.Remove(other);
-                        foreach (YoloDatasetSplitImage moved in other)
-                        {
-                            groupByImage[moved] = group;
-                            foreach (string oldKey in moved.GroupKeys ?? Array.Empty<string>()) owners[oldKey] = group;
-                        }
-                    }
-                    owners[key] = group;
-                }
-            }
+            var groups = BuildConnectedGroups(images, metadataBridges);
             var assignments = manual.Where(item => !names.Contains(item.ImageName)).Select(item => new YoloImageSplitAssignment
                 { ImageName = item.ImageName, Split = item.Split, IsAutomatic = false, SourceSha256 = item.SourceSha256 }).ToList();
             int included = images.Count(image => !manual.Any(item => string.Equals(item.ImageName, image.ImageName, StringComparison.OrdinalIgnoreCase) && NormalizeAssignmentSplit(item.Split) == ExcludedMode));
@@ -210,6 +220,47 @@ namespace MvcVisionSystem.Yolo
             return new YoloDatasetSplitPlan(result, images, counts, classCounts);
         }
 
+        internal static void ValidateSavedAssignments(IEnumerable<YoloImageSplitAssignment> assignments)
+        {
+            var saved = (assignments ?? Array.Empty<YoloImageSplitAssignment>()).Where(item => item != null).ToArray();
+            if (saved.GroupBy(item => item.ImageName?.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Any(group => group.Select(item => NormalizeAssignmentSplit(item.Split)).Distinct().Count() > 1))
+                throw new InvalidDataException("Saved split assignments conflict for one image identity.");
+            if (saved.Any(item => !item.IsAutomatic && (string.IsNullOrWhiteSpace(item.ImageName) || NormalizeAssignmentSplit(item.Split).Length == 0)))
+                throw new InvalidDataException("A saved manual split assignment is malformed.");
+        }
+
+        internal static IEnumerable<List<YoloDatasetSplitImage>> BuildConnectedGroups(IReadOnlyCollection<YoloDatasetSplitImage> images,
+            IEnumerable<YoloDatasetSplitImage> metadataBridges)
+        {
+            YoloDatasetSplitImage[] nodes = images.Concat(metadataBridges ?? Enumerable.Empty<YoloDatasetSplitImage>()).ToArray();
+            var groupByImage = nodes.ToDictionary(image => image, image => new List<YoloDatasetSplitImage> { image });
+            var groups = new HashSet<List<YoloDatasetSplitImage>>(groupByImage.Values);
+            // Only a key that has been visited can acquire an owner. Its representative follows later unions.
+            var owners = new Dictionary<string, YoloDatasetSplitImage>(StringComparer.Ordinal);
+            foreach (YoloDatasetSplitImage image in nodes)
+            {
+                List<YoloDatasetSplitImage> group = groupByImage[image];
+                foreach (string key in image.GroupKeys ?? Array.Empty<string>())
+                {
+                    if (!owners.TryGetValue(key, out YoloDatasetSplitImage owner))
+                    {
+                        owners.Add(key, image);
+                        continue;
+                    }
+                    List<YoloDatasetSplitImage> other = groupByImage[owner];
+                    if (ReferenceEquals(group, other)) continue;
+                    if (group.Count < other.Count) (group, other) = (other, group);
+                    group.AddRange(other);
+                    groups.Remove(other);
+                    foreach (YoloDatasetSplitImage moved in other) groupByImage[moved] = group;
+                }
+            }
+            if (nodes.Length == images.Count) return groups;
+            var active = images.ToHashSet();
+            return groups.Select(group => group.Where(active.Contains).ToList()).Where(group => group.Count > 0);
+        }
+
         private static uint StableBucket(string value, int seed)
         {
             unchecked
@@ -236,6 +287,7 @@ namespace MvcVisionSystem.Yolo
         public string SourceSha256 { get; init; }
         public IReadOnlyList<string> Strata { get; init; } = Array.Empty<string>();
         public IReadOnlyList<string> GroupKeys { get; init; } = Array.Empty<string>();
+        internal string VisualFingerprint { get; init; }
     }
 
     public sealed class YoloDatasetSplitPlan
@@ -247,6 +299,7 @@ namespace MvcVisionSystem.Yolo
         internal IReadOnlyList<YoloDatasetSplitImage> Images { get; }
         public IReadOnlyDictionary<string, int> Counts { get; }
         public IReadOnlyDictionary<string, Dictionary<string, int>> ClassCounts { get; }
+        public IReadOnlyList<YoloDatasetSimilarityReviewGroup> SimilarityReviewGroups { get; internal set; } = Array.Empty<YoloDatasetSimilarityReviewGroup>();
         internal string Fingerprint { get; set; }
     }
 }

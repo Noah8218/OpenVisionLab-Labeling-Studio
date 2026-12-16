@@ -142,12 +142,17 @@ namespace MvcVisionSystem
         private MaskEraserScope GetEraserScope()
             => context.EraserScopeProvider?.Invoke() ?? MaskEraserScope.VisibleEditable;
 
-        private int GetSelectedEraserSegmentIndex()
+        private LabelingSegmentationObject GetEditableSelectedEraserSegment()
         {
             WpfObjectReviewItemRef selected = context.SelectedObjectProvider?.Invoke();
-            return selected?.Source == WpfObjectReviewSource.ManualSegment
-                ? selected.Index
-                : -1;
+            if (selected?.Source != WpfObjectReviewSource.ManualSegment
+                || selected.Index < 0 || selected.Index >= manualSegments.Count)
+            {
+                return null;
+            }
+
+            LabelingSegmentationObject segment = manualSegments[selected.Index];
+            return segment?.IsRasterMask == true && CanEditManualSegment(segment) ? segment : null;
         }
 
         private bool CanEditEraserSegment(LabelingSegmentationObject segment, QueuedMaskStrokeCommit command)
@@ -155,8 +160,7 @@ namespace MvcVisionSystem
                 segment,
                 command?.EraserScope ?? MaskEraserScope.VisibleEditable,
                 command?.ClassName,
-                command?.SelectedSegmentIndex ?? -1,
-                manualSegments,
+                command?.SelectedSegment,
                 CanEditManualSegment);
 
         private void MarkMaskStrokeAnnotationsDirty(string reason)
@@ -265,6 +269,17 @@ namespace MvcVisionSystem
                 return false;
             }
 
+            MaskEraserScope eraserScope = tool == WpfAnnotationTool.Eraser ? GetEraserScope() : MaskEraserScope.VisibleEditable;
+            LabelingSegmentationObject selectedSegment = null;
+            if (eraserScope == MaskEraserScope.SelectedObject)
+            {
+                selectedSegment = GetEditableSelectedEraserSegment();
+                if (selectedSegment == null)
+                {
+                    return false;
+                }
+            }
+
             string className = FirstNonEmpty(activeMaskStrokeCommitSession.ClassName, GetSelectedClassName(), "Defect");
             LabelClass classItem = tool == WpfAnnotationTool.Brush
                 ? CloneClassItemForQueuedMaskCommit(
@@ -281,8 +296,8 @@ namespace MvcVisionSystem
                 classItem,
                 activeMaskStrokeActionName,
                 HasPendingDetectionCandidates(),
-                tool == WpfAnnotationTool.Eraser ? GetEraserScope() : MaskEraserScope.VisibleEditable,
-                tool == WpfAnnotationTool.Eraser ? GetSelectedEraserSegmentIndex() : -1);
+                eraserScope,
+                selectedSegment);
 
             queuedMaskStrokeCommits.Enqueue(command);
             pendingMaskStrokeCommitCount++;
@@ -900,6 +915,14 @@ namespace MvcVisionSystem
 
             if (!activeMaskStrokeInProgress)
             {
+                if (activeAnnotationTool == WpfAnnotationTool.Eraser
+                    && GetEraserScope() == MaskEraserScope.SelectedObject
+                    && GetEditableSelectedEraserSegment() == null)
+                {
+                    lastMaskStrokePoint = null;
+                    return;
+                }
+
                 CancelMaskStrokePreviewCommitSwap();
                 // Match the old Viewer2D brush flow: MouseMove only feeds the GPU/FBO
                 // edit preview, while MouseUp enqueues CPU MaskData/history work between strokes.

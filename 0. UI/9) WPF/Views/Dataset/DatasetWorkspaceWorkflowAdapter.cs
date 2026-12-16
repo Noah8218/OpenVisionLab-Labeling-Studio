@@ -28,11 +28,13 @@ namespace MvcVisionSystem
 
         internal void AdoptCatalog(LabelingProjectData data)
         {
-            context.ViewModels.DatasetWorkspaceViewModel.SetContext(data, context.ImageRootProvider?.Invoke(),
-                YoloDatasetStatisticsService.BuildClassObjectCounts(data, includeExcluded: true),
+            var model = context.ViewModels.DatasetWorkspaceViewModel;
+            string imageRoot = context.ImageRootProvider?.Invoke();
+            model.SetContext(data, imageRoot, YoloDatasetStatisticsService.BuildClassObjectCounts(data, includeExcluded: true),
                 data?.ProjectSettings?.AdditionalImageRootPaths?.Count > 0 ? data.ProjectSettings.ResolveImageRootPaths().Count(root => !Directory.Exists(root)) : 0);
-            context.ViewModels.DatasetWorkspaceViewModel.SetSplitOverlap(YoloDatasetSplitQualityService.BuildAssignmentSummary(
-                context.ImageQueueItems.Select(item => item.ImagePath), data?.ProjectSettings?.YoloDataset));
+            _ = model.RefreshSplitOverlapAsync(() => context.IsCloseApproved?.Invoke() != true
+                && ReferenceEquals(data, context.DataProvider())
+                && string.Equals(imageRoot, context.ImageRootProvider?.Invoke(), StringComparison.OrdinalIgnoreCase));
         }
 
         internal void Refresh()

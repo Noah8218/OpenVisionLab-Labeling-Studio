@@ -1,4 +1,6 @@
 using MvcVisionSystem._1._Core;
+using MvcVisionSystem.Yolo;
+using System.Linq;
 using System;
 using System.IO;
 using System.Windows;
@@ -21,6 +23,8 @@ namespace MvcVisionSystem
         private readonly Func<string> captureOutputRootPath;
         private readonly Func<string, bool> openDatasetHealthImageInEditor;
         private readonly Action afterImportApplied;
+        private readonly Func<DatasetInterchangeLossTarget, bool> openLossTarget;
+        private (string Recipe, string Root, string Format, string Destination)? pendingExport;
         private WpfDatasetHealthWindow datasetHealthWindow;
         private WpfDatasetInterchangeWindow datasetInterchangeWindow;
         private WpfDatasetInterchangeViewModel inlineInterchangeViewModel;
@@ -34,10 +38,12 @@ namespace MvcVisionSystem
             Func<string> captureRecipeName,
             Func<string> captureOutputRootPath,
             Func<string, bool> openDatasetHealthImageInEditor,
-            Action afterImportApplied = null)
+            Action afterImportApplied = null,
+            Func<DatasetInterchangeLossTarget, bool> openLossTarget = null)
         {
             // Reloads the dataset list after an import writes labels; without it the list kept the old state.
             this.afterImportApplied = afterImportApplied;
+            this.openLossTarget = openLossTarget;
             this.owner = owner ?? throw new ArgumentNullException(nameof(owner));
             this.ownerContent = ownerContent ?? throw new ArgumentNullException(nameof(ownerContent));
             this.fileDialogService = fileDialogService ?? throw new ArgumentNullException(nameof(fileDialogService));
@@ -89,6 +95,8 @@ namespace MvcVisionSystem
                     captureData(),
                     recipeName: captureRecipeName() ?? string.Empty);
                 SelectInterchangeDirection(viewModel, direction);
+                RestorePendingExport(viewModel);
+                ConfigureLossNavigation(viewModel);
                 viewModel.Applied += OnImportApplied;
                 viewModel.ConfigurePickers(
                     (operation, current) => PickDatasetInterchangeSource(datasetInterchangeWindow ?? owner, operation, current),
@@ -139,6 +147,7 @@ namespace MvcVisionSystem
             {
                 inlineInterchangeViewModel = new WpfDatasetInterchangeViewModel(captureData(), recipeName: captureRecipeName() ?? string.Empty);
                 inlineInterchangeViewModel.Applied += OnImportApplied;
+                ConfigureLossNavigation(inlineInterchangeViewModel);
                 inlineInterchangeViewModel.ConfigurePickers(
                     (operation, current) => PickDatasetInterchangeSource(owner, operation, current),
                     (operation, current) => PickDatasetInterchangeTarget(owner, operation, current),
@@ -204,6 +213,42 @@ namespace MvcVisionSystem
             if (inlineInterchangeViewModel != null) inlineInterchangeViewModel.Applied -= OnImportApplied;
             inlineInterchangeViewModel?.Dispose();
             inlineInterchangeViewModel = null;
+        }
+
+        private void ConfigureLossNavigation(WpfDatasetInterchangeViewModel vm)
+        {
+            if (openLossTarget == null) return;
+            vm.ConfigureLossNavigation(target =>
+            {
+                if (isDisposed || !vm.IsCurrentDataset(captureData(), captureRecipeName())) return false;
+                var draft = (captureRecipeName(), captureOutputRootPath(), vm.SelectedOperation.Capability.FormatKey, vm.TargetPath);
+                if (!openLossTarget(target)) return false;
+
+                if (ReferenceEquals(vm, inlineInterchangeViewModel))
+                {
+                    if (owner.DataContext is WpfLabelingShellViewModels views)
+                        views.ShellViewModel.CloseClassCatalogDialogCommand.Execute(null);
+                }
+                else if (ReferenceEquals(vm, datasetInterchangeWindow?.ViewModel))
+                {
+                    pendingExport = draft;
+                    CloseDatasetInterchange();
+                }
+                return true;
+            });
+        }
+
+        private void RestorePendingExport(WpfDatasetInterchangeViewModel vm)
+        {
+            if (pendingExport is not { } draft) return;
+            pendingExport = null;
+            if (!vm.IsExport || !string.Equals(draft.Recipe, captureRecipeName(), StringComparison.Ordinal)
+                || !string.Equals(draft.Root, captureOutputRootPath(), StringComparison.OrdinalIgnoreCase)) return;
+
+            var operation = vm.Operations.FirstOrDefault(item => item.Capability.FormatKey == draft.Format);
+            if (operation == null) return;
+            vm.SelectedOperation = operation;
+            vm.TargetPath = draft.Destination;
         }
 
         private void OnImportApplied()

@@ -28,10 +28,25 @@ namespace MvcVisionSystem._1._Core
         public bool HasSingleModelWarning { get; init; }
     }
 
+    public enum LabelReviewOutcome { NoError, ErrorNotCorrected, Corrected }
+    public sealed record LabelReviewImage(string FileName, string ImageIdentity, LabelSuspicionGroundTruth SavedLabels,
+        IReadOnlyList<LabelSuspicionPrediction> Predictions, string ReviewEvidenceIdentity = "", LabelReviewOutcome? Outcome = null);
+    public sealed record LabelReviewExclusion(string ImageIdentity, string Reason, bool HasTrainingImageWarning, bool HasUnknownTrainingWarning);
+    public sealed record LabelReviewYield(IReadOnlyList<string> TopImageIdentities, int Reviewed, int Corrected, int ConfirmedErrors,
+        int MissedErrors, int UnreviewedOutside)
+    {
+        public int Unreviewed => TopImageIdentities.Count - Reviewed;
+        public double? CorrectionRate => Reviewed == 0 ? null : (double)Corrected / Reviewed;
+    }
+    public sealed record LabelReviewComparison(int RequestedCount, int EligibleCount, IReadOnlyList<LabelReviewExclusion> Excluded,
+        IReadOnlyList<string> UnmatchedReviews, LabelReviewYield Suspicion, LabelReviewYield Uncertainty, LabelReviewYield Disagreement);
+
     // Review settings follow the approved initial proposal; they are not calibrated model accuracy claims.
     // The caller supplies saved labels and current explicit model results. This policy never mutates either.
     public sealed class LabelSuspicionReviewService
     {
+        internal sealed record ReviewScore(string Evidence, int Suspicion, double Uncertainty, IReadOnlyList<LabelSuspicionPrediction> Predictions);
+
         // Current registry identities and content hashes are supplied by the I/O owner.
         // A cached prediction is evidence only for the exact trained artifact, image and request settings.
         public LabelSuspicionReport EvaluateVerified(LabelSuspicionGroundTruth groundTruth, string imageIdentity,
@@ -129,6 +144,106 @@ namespace MvcVisionSystem._1._Core
                     if (!models.Any(model => model.Candidates.Any(candidate => IsObject(candidate) && candidate.Confidence >= .25 && IoU(label, candidate) >= .3)))
                         items.Add(new(LabelSuspicionKind.Unnecessary, label, null));
             return new(items, string.Empty, training, unknown) { HasSingleModelWarning = models.Length < 2 };
+        }
+
+        // One image per review. The caller owns split isolation, saved label hashes and independent review outcomes.
+        // Only 2D object bounds are scored. No anomaly verdict, mask cell or physical part is inferred here.
+        public LabelReviewComparison CompareReviewYield(IReadOnlyList<LabelReviewImage> images, int topCount,
+            LabelSuspicionModelIdentity inspectionModel, IReadOnlyDictionary<LabelSuspicionModelIdentity, string> expectedSettings)
+        {
+            ArgumentNullException.ThrowIfNull(images);
+            ArgumentNullException.ThrowIfNull(expectedSettings);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(topCount);
+            var models = ValidateReviewModels(inspectionModel, expectedSettings);
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var excluded = new List<LabelReviewExclusion>();
+            var scores = new List<(LabelReviewImage Image, ReviewScore Score, double Disagreement)>();
+            foreach (var image in images)
+            {
+                if (image == null || string.IsNullOrWhiteSpace(image.FileName) || string.IsNullOrWhiteSpace(image.ImageIdentity)
+                    || !seen.Add(image.ImageIdentity))
+                    throw new ArgumentException("Every review image needs a file name and a unique content identity.", nameof(images));
+
+                var score = ScoreReviewImage(image, inspectionModel, expectedSettings, models, out var exclusion);
+                if (score == null) excluded.Add(exclusion);
+                else scores.Add((image, score, GetDisagreement(score.Predictions).Value));
+            }
+
+            // Freeze all three selections before consulting review outcomes. Never backfill an unreviewed slot.
+            string[] SelectTop(Func<(LabelReviewImage Image, ReviewScore Score, double Disagreement), double> score) => scores.OrderByDescending(score)
+                .ThenBy(row => row.Image.FileName, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Image.ImageIdentity, StringComparer.Ordinal)
+                .Take(topCount).Select(row => row.Image.ImageIdentity).ToArray();
+            var suspicion = SelectTop(row => row.Score.Suspicion);
+            var uncertainty = SelectTop(row => row.Score.Uncertainty);
+            var disagreement = SelectTop(row => row.Disagreement);
+            var reviewed = new Dictionary<string, LabelReviewOutcome>();
+            var unmatched = new List<string>();
+            foreach (var row in scores)
+            {
+                if (row.Image.Outcome is not LabelReviewOutcome outcome) continue;
+                if (row.Image.ReviewEvidenceIdentity != row.Score.Evidence || !Enum.IsDefined(outcome))
+                    unmatched.Add(row.Image.ImageIdentity);
+                else
+                    reviewed.Add(row.Image.ImageIdentity, outcome);
+            }
+            int errors = reviewed.Values.Count(outcome => outcome != LabelReviewOutcome.NoError);
+            LabelReviewYield Measure(string[] top)
+            {
+                var outcomes = top.Where(reviewed.ContainsKey).Select(id => reviewed[id]).ToArray();
+                int found = outcomes.Count(outcome => outcome != LabelReviewOutcome.NoError);
+                return new(top, outcomes.Length, outcomes.Count(outcome => outcome == LabelReviewOutcome.Corrected), found,
+                    errors - found, scores.Count - top.Length - (reviewed.Count - outcomes.Length));
+            }
+            return new(topCount, scores.Count, excluded, unmatched, Measure(suspicion), Measure(uncertainty), Measure(disagreement));
+        }
+
+        internal static LabelSuspicionModelIdentity[] ValidateReviewModels(LabelSuspicionModelIdentity inspectionModel,
+            IReadOnlyDictionary<LabelSuspicionModelIdentity, string> expectedSettings)
+        {
+            var models = expectedSettings.Keys.ToArray();
+            if (models.Length < 2 || !models.Contains(inspectionModel)
+                || models.Any(model => string.IsNullOrWhiteSpace(model.RunIdentity) || string.IsNullOrWhiteSpace(model.ArtifactIdentity)
+                    || string.IsNullOrWhiteSpace(expectedSettings[model]))
+                || models.Select(model => model.ArtifactIdentity).Distinct(StringComparer.OrdinalIgnoreCase).Count() != models.Length)
+                throw new ArgumentException("Specify the inspection model and distinct comparison artifacts with fixed settings.", nameof(expectedSettings));
+            return models;
+        }
+
+        internal ReviewScore ScoreReviewImage(LabelReviewImage image, LabelSuspicionModelIdentity inspectionModel,
+            IReadOnlyDictionary<LabelSuspicionModelIdentity, string> expectedSettings, IReadOnlyList<LabelSuspicionModelIdentity> models,
+            out LabelReviewExclusion exclusion)
+        {
+            var predictions = (image.Predictions ?? Array.Empty<LabelSuspicionPrediction>())
+                .OrderBy(model => model?.ArtifactIdentity, StringComparer.Ordinal).ToArray();
+            bool training = predictions.Any(model => model?.TrainingMembership == PredictionTrainingMembership.Training);
+            bool unknown = predictions.Any(model => model?.TrainingMembership is not (PredictionTrainingMembership.Training or PredictionTrainingMembership.NotTraining));
+            string reason = string.Empty;
+            if (training || unknown)
+                reason = "TrainingMembership";
+            else if (image.SavedLabels?.Labels == null || string.IsNullOrWhiteSpace(image.SavedLabels.ContentIdentity))
+                reason = "SavedLabelsUnavailable";
+            else if (predictions.Select(model => model.ArtifactIdentity).Distinct(StringComparer.OrdinalIgnoreCase).Count() != models.Count
+                || predictions.Length != models.Count || predictions.Any(model =>
+                    !expectedSettings.TryGetValue(new(model.RunIdentity, model.ArtifactIdentity), out string settings) || model.SettingsIdentity != settings))
+                reason = "PredictionProvenanceMismatch";
+            else if (image.SavedLabels.AnomalyVerdict.HasValue || predictions.Any(model => model.SavedAnomalyThreshold.HasValue
+                || model.Candidates?.Any(candidate => candidate?.AnomalyScore.HasValue == true) == true))
+                reason = "ObjectPredictionsRequired";
+            else
+            {
+                var report = EvaluateVerified(image.SavedLabels, image.ImageIdentity, inspectionModel, models, predictions);
+                if (report.CanEvaluate)
+                {
+                    exclusion = null;
+                    var inspection = predictions.Single(model => model.IsInspectionModel);
+                    return new(report.EvidenceIdentity, report.Items.Count, GetUncertainty(inspection.Candidates).Value, predictions);
+                }
+                reason = report.UnavailableReason;
+            }
+
+            exclusion = new(image.ImageIdentity, reason, training, unknown);
+            return null;
         }
 
         public static double? GetUncertainty(IReadOnlyList<YoloWorkerSmokeCandidate> candidates, double? savedAnomalyThreshold = null)

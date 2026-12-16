@@ -567,6 +567,99 @@ namespace MvcVisionSystem
 
         private static readonly IReadOnlyList<string> DatasetModes = Yolo.YoloDatasetSplitService.AnnotationModes;
 
+        internal static string ResolveLossImage(DatasetInterchangeLossTarget target, IEnumerable<string> queuePaths, LabelingProjectData data)
+        {
+            if (target == null || string.IsNullOrWhiteSpace(target.ImageName) || string.IsNullOrWhiteSpace(target.MetadataPath)
+                || target.Kind is not (BoxKind or SegmentKind)
+                || data?.ProjectSettings?.DatasetPurpose != (target.Kind == SegmentKind
+                    ? LabelingDatasetPurpose.Segmentation : LabelingDatasetPurpose.ObjectDetection)) return null;
+
+            try
+            {
+                // Native saves store the stem. Never pick the first of several source files sharing it.
+                string stem = Path.GetFileNameWithoutExtension(target.MetadataPath);
+                string[] matches = queuePaths.Where(path => string.Equals(Path.GetFileNameWithoutExtension(path), stem, StringComparison.OrdinalIgnoreCase))
+                    .Take(2).ToArray();
+                if (matches.Length != 1 || !File.Exists(matches[0])) return null;
+                string imagePath = matches[0];
+                string fileName = Path.GetFileName(imagePath);
+                if (!string.Equals(target.ImageName, stem, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(target.ImageName, fileName, StringComparison.OrdinalIgnoreCase)) return null;
+
+                string root = data.OutputRootPath;
+                string mode = DatasetModes.FirstOrDefault(split => string.Equals(
+                    BuildMetadataPath(root, split, fileName), target.MetadataPath, StringComparison.OrdinalIgnoreCase));
+                if (mode == null || !string.Equals(GetCandidateMetadataPaths(imagePath, data).FirstOrDefault(File.Exists),
+                    target.MetadataPath, StringComparison.OrdinalIgnoreCase)) return null;
+
+                // The annotation readers check source identity against the saved copy. Require that copy
+                // here, even though ordinary opening also supports legacy label-only datasets.
+                string splitRoot = Path.Combine(root, "data", mode);
+                if (!YoloAnnotationService.EnumerateImageFilesForStem(Path.Combine(splitRoot, "images"), stem).Any()) return null;
+                var lookup = new LabelingProjectData { OutputDataImageAndTxtPath = root };
+                bool segment = target.Kind == SegmentKind;
+                string annotation = (segment ? YoloSegmentationAnnotationService.GetCandidateSegmentPaths(imagePath, lookup)
+                    : YoloAnnotationService.GetCandidateLabelPaths(imagePath, lookup)).FirstOrDefault(File.Exists);
+                if (!string.Equals(annotation, Path.Combine(splitRoot, segment ? "segments" : "labels", stem + (segment ? ".json" : ".txt")),
+                    StringComparison.OrdinalIgnoreCase)) return null;
+
+                using Image image = Image.FromFile(imagePath);
+                if (segment)
+                {
+                    var segments = YoloSegmentationAnnotationService.LoadSegmentationObjectsForImage(imagePath, data.ClassNamedList, lookup, image.Size);
+                    return FindLossSegment(target, segments.Values.SelectMany(items => items).ToArray()) != null ? imagePath : null;
+                }
+
+                var boxes = YoloAnnotationService.LoadAnnotationRectanglesForImageWithDiagnostics(imagePath, data.ClassNamedList, lookup, image.Size);
+                if (boxes.HasErrors || target.Occurrence < 0) return null;
+                return boxes.Annotations.Sum(group => group.Value.Count(bounds => MatchesLossBox(target, group.Key, bounds))) > target.Occurrence
+                    ? imagePath : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException
+                or InvalidOperationException or JsonException or System.Runtime.InteropServices.ExternalException or OutOfMemoryException)
+            {
+                return null;
+            }
+        }
+
+        internal static WpfObjectReviewItemRef FindLossObject(
+            DatasetInterchangeLossTarget target, IReadOnlyList<Rectangle> boxes, IReadOnlyList<string> classes,
+            IReadOnlyList<LabelingSegmentationObject> segments)
+        {
+            if (target.Kind == SegmentKind) return FindLossSegment(target, segments);
+            int occurrence = 0;
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                if (MatchesLossBox(target, GetClassName(classes, i), boxes[i]) && occurrence++ == target.Occurrence)
+                    return WpfObjectReviewItemRef.Manual(i);
+            }
+            return null;
+        }
+
+        private static bool MatchesLossBox(DatasetInterchangeLossTarget target, string className, Rectangle bounds)
+            => bounds == new Rectangle(target.X, target.Y, target.Width, target.Height)
+                && string.Equals(ClassCatalogService.NormalizeClassName(className),
+                    ClassCatalogService.NormalizeClassName(target.ClassName), StringComparison.OrdinalIgnoreCase);
+
+        private static WpfObjectReviewItemRef FindLossSegment(DatasetInterchangeLossTarget target, IReadOnlyList<LabelingSegmentationObject> segments)
+        {
+            if (string.IsNullOrWhiteSpace(target.ObjectId)) return null;
+            var components = new HashSet<int>();
+            WpfObjectReviewItemRef match = null;
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var segment = segments[i];
+                if (!string.Equals(segment?.ObjectId?.Trim(), target.ObjectId, StringComparison.Ordinal)) continue;
+                // A single object may contain several polygons. Never resolve identical component keys by list order.
+                if (!components.Add(segment.ComponentIndex)
+                    || !string.IsNullOrWhiteSpace(target.ClassName) && !string.Equals(segment.ClassName, target.ClassName, StringComparison.OrdinalIgnoreCase)
+                    || match != null && !string.Equals(segment.ClassName, segments[match.Index].ClassName, StringComparison.OrdinalIgnoreCase)) return null;
+                if (match == null || segment.ComponentIndex < segments[match.Index].ComponentIndex)
+                    match = WpfObjectReviewItemRef.ManualSegment(i);
+            }
+            return match;
+        }
+
         public WpfObjectMetadataLoadResult LoadForImage(
             string imagePath,
             IReadOnlyList<Rectangle> manualRois,

@@ -1,5 +1,6 @@
 using MvcVisionSystem;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -37,8 +38,9 @@ namespace MvcVisionSystem.Yolo
                 throw new ArgumentException("Target split must be train, valid, or test.", nameof(targetSplit));
             }
 
-            List<LabelStudioSegmentationTask> tasks = JsonConvert.DeserializeObject<List<LabelStudioSegmentationTask>>(File.ReadAllText(taskJsonPath))
-                ?? new List<LabelStudioSegmentationTask>();
+            JArray taskDocument = JsonConvert.DeserializeObject<JArray>(File.ReadAllText(taskJsonPath)) ?? new JArray();
+            ValidatePolygonRotations(taskDocument);
+            List<LabelStudioSegmentationTask> tasks = taskDocument.ToObject<List<LabelStudioSegmentationTask>>();
 
             data.NormalizeOutputPaths();
             data.EnsureYoloOutputDirectories();
@@ -64,6 +66,37 @@ namespace MvcVisionSystem.Yolo
             result.CategoryCount = data.ClassNamedList?.Count(item => !string.IsNullOrWhiteSpace(item?.Text)) ?? 0;
             data.SaveYoloDataYaml();
             return result;
+        }
+
+        private static void ValidatePolygonRotations(JArray taskDocument)
+        {
+            foreach (JObject task in taskDocument.OfType<JObject>())
+            {
+                JArray annotations = task.GetValue("annotations", StringComparison.OrdinalIgnoreCase) as JArray;
+                IEnumerable<JObject> results = (annotations?.OfType<JObject>() ?? Enumerable.Empty<JObject>())
+                    .SelectMany(annotation => (annotation.GetValue("result", StringComparison.OrdinalIgnoreCase) as JArray)
+                        ?.OfType<JObject>() ?? Enumerable.Empty<JObject>());
+                foreach (JObject result in results)
+                {
+                    JToken type = result.GetValue("type", StringComparison.OrdinalIgnoreCase);
+                    if (type?.Type != JTokenType.String || !string.Equals((string)type, "polygonlabels", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    JObject value = result.GetValue("value", StringComparison.OrdinalIgnoreCase) as JObject;
+                    RequireZeroRotation(result.GetValue("image_rotation", StringComparison.OrdinalIgnoreCase), "image_rotation", task);
+                    RequireZeroRotation(value?.GetValue("rotation", StringComparison.OrdinalIgnoreCase), "value.rotation", task);
+                }
+            }
+        }
+
+        private static void RequireZeroRotation(JToken rotation, string field, JObject task)
+        {
+            if (rotation != null && (rotation.Type is not (JTokenType.Integer or JTokenType.Float) || (double)rotation != 0))
+            {
+                throw new InvalidDataException($"Label Studio polygon {field} must be zero for task '{task["id"]}'.");
+            }
         }
 
         private static bool TryImportTask(

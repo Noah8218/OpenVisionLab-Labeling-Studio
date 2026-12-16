@@ -62,13 +62,22 @@ namespace MvcVisionSystem
         public static string NormalizeModelEngine(string value)
         {
             string normalized = (value ?? string.Empty).Trim();
+            if (normalized.Length == 0 || string.Equals(normalized, "yolov5", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalized, "yolo5", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalized, "v5", StringComparison.OrdinalIgnoreCase))
+            {
+                return EngineYoloV5;
+            }
+
             if (string.Equals(normalized, "yolov8", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalized, "v8", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(normalized, "yolo8", StringComparison.OrdinalIgnoreCase))
             {
                 return EngineYoloV8;
             }
 
             if (string.Equals(normalized, "yolo11", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalized, "v11", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(normalized, "yolov11", StringComparison.OrdinalIgnoreCase))
             {
                 return EngineYolo11;
@@ -93,7 +102,8 @@ namespace MvcVisionSystem
                 return EngineOnnx;
             }
 
-            return EngineYoloV5;
+            // Keep an explicitly supplied unknown engine distinct through Recipe reload and preflight.
+            return normalized;
         }
 
         public static string FormatModelEngineName(string value)
@@ -119,7 +129,8 @@ namespace MvcVisionSystem
                 EngineUnet => "unet",
                 EnginePatchCore => "patchcore",
                 EngineOnnx => "onnx",
-                _ => "yolov5"
+                EngineYoloV5 => "yolov5",
+                _ => "unsupported"
             };
         }
 

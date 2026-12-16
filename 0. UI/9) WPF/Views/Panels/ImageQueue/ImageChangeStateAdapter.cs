@@ -56,6 +56,7 @@ namespace MvcVisionSystem
 
         private void ResetPreImageChangeState(bool cancelFourPointDraft)
         {
+            context.CancelPreviousBox?.Invoke();
             context.ClearReferenceImage?.Invoke();
             context.StopDisplayAdjustmentRefresh?.Invoke();
             if (cancelFourPointDraft)
@@ -99,6 +100,7 @@ namespace MvcVisionSystem
         internal Action ClearReferenceImage { get; init; }
         internal Action StopDisplayAdjustmentRefresh { get; init; }
         internal Action CancelFourPointBoxDraft { get; init; }
+        internal Action CancelPreviousBox { get; init; }
         internal Action CancelPendingSegmentationRemoveUnderlying { get; init; }
         internal Action CancelPendingSegmentationSplit { get; init; }
         internal Action CancelPendingSegmentationHoleEdit { get; init; }

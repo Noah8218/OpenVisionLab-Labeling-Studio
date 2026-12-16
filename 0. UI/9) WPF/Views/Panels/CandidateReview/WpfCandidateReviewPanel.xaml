@@ -666,7 +666,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="44" />
             </Grid.ColumnDefinitions>
-            <TextBlock Text="&#xC2E0;&#xB8B0;&#xB3C4;"
+            <TextBlock Text="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.Confidence]}"
                        Style="{StaticResource CandidateReviewLabelStyle}" />
             <Slider x:Name="CandidateConfidenceSlider"
                     Style="{DynamicResource RecipeSliderStyle}"
@@ -677,6 +677,7 @@
                     TickFrequency="0.05"
                     IsSnapToTickEnabled="True"
                     VerticalAlignment="Center"
+                    AutomationProperties.Name="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.Confidence]}"
                     mvvm:InputCommandBehaviors.ValueInputCommand="{Binding ConfidenceChangedCommand}" />
             <TextBlock x:Name="CandidateConfidenceText"
                        Grid.Column="2"
@@ -691,38 +692,21 @@
               Grid.Row="7"
               Visibility="{Binding CandidateInteractionVisibility}"
               Margin="0,0,0,8">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="72" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <TextBlock Text="클래스"
-                       Style="{StaticResource CandidateReviewLabelStyle}"
-                       VerticalAlignment="Center"
-                       Margin="0,0,8,0" />
+            <TextBlock Text="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.Class]}"
+                       Style="{StaticResource CandidateReviewLabelStyle}" />
             <ComboBox x:Name="CandidateClassFilterComboBox"
                       Grid.Column="1"
                       Height="Auto" MinHeight="26" Padding="6,2"
                       ItemsSource="{Binding CandidateClassFilters}"
                       SelectedItem="{Binding SelectedCandidateClassFilter, Mode=TwoWay}"
+                      ItemTemplate="{StaticResource CandidateClassFilterItemTemplate}"
                       ToolTip="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.ClassFilter.ToolTip]}"
-                      AutomationProperties.AutomationId="CandidateClassFilterComboBox">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-            <TextBlock Grid.Row="1" Grid.ColumnSpan="2"
-                       Text="{Binding CandidateClassFilterSummaryText}"
-                       Foreground="{DynamicResource SecondaryTextBrush}"
-                       FontFamily="{DynamicResource UiFontFamily}"
-                       FontSize="10"
-                       TextWrapping="Wrap"
-                       Margin="0,3,0,0" />
+                      AutomationProperties.AutomationId="CandidateClassFilterComboBox"
+                      AutomationProperties.Name="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.Class]}" />
         </Grid>
         <TextBlock x:Name="CandidateDetailText"
                    Grid.Row="1"
@@ -1316,7 +1300,7 @@
                         <ui:Button x:Name="ConfirmAllCandidatesButton"
                                    HorizontalContentAlignment="Stretch"
                                    Style="{StaticResource CandidateReviewButtonStyle}"
-                                   AutomationProperties.Name="{Binding DataContext.LanguageViewModel[WpfCandidate.ConfirmVisible.Save], RelativeSource={RelativeSource AncestorType=Window}}"
+                                   AutomationProperties.Name="{Binding VisibleConfirmationText}"
                                    ToolTip="{Binding ConfirmAllToolTip}"
                                    IsEnabled="{Binding IsConfirmAllEnabled}"
                                    Command="{Binding ConfirmAllCommand}">
@@ -1326,7 +1310,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <iconPacks:PackIconMaterial Style="{StaticResource CandidateReviewIconStyle}" Kind="CheckAll" />
-                                <TextBlock Grid.Column="1" Text="{Binding DataContext.LanguageViewModel[WpfCandidate.ConfirmVisible.Save], RelativeSource={RelativeSource AncestorType=Window}}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1" Text="{Binding VisibleConfirmationText}" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </Grid>
                         </ui:Button>
                         <ui:Button x:Name="SkipSelectedCandidateButton"

@@ -57,6 +57,9 @@ Apache-2.0:
 MIT project components:
 - OpenVisionLab.Core.dll 3.0.0.0
 - OpenVisionLab.Vision2D.dll 3.0.0.0
+- OpenVisionLab.Vision3D.dll 3.5.0-dev.1
+- OpenVisionLab.Compute.dll 3.5.0-dev.1
+  OpenVisionLab Vision SDK includes software developed by 최노아(Noah-Choi).
   Copyright (c) 2026 최노아(Noah-Choi)
   https://github.com/Noah8218/OpenVisionLab-Vision-SDK
 - OpenVisionLab.Integration.Contracts.dll 0.2.0-alpha.1
@@ -92,3 +95,45 @@ The project MIT text is shipped as LICENSE. Apache-2.0 components are listed
 above with their project sources. This notice is an engineering inventory and
 does not replace a formal redistribution or export-control review for a
 public/commercial release.
+
+OpenVisionLab Vision SDK attribution and license
+------------------------------------------------
+
+Attribution Notice
+
+OpenVisionLab Vision SDK includes software developed by 최노아(Noah-Choi).
+
+Copyright (c) 2026 최노아(Noah-Choi).
+
+The OpenVisionLab-authored portions are provided under the MIT License. When
+redistributing copies or substantial portions of those portions, preserve the
+copyright notice, license text, and this attribution notice.
+
+OpenVisionLab.Core also packages vendored OpenCvSharp/OpenCV binaries.
+Their exact file identities, mixed-version provenance, preserved upstream license
+evidence, and remaining redistribution approvals are recorded in
+src/OpenVisionLab.Core/ThirdParty/NOTICE.md and provenance.json; the Core NuGet
+package carries the same files under third-party/. The repository MIT license
+does not replace third-party terms. This evidence is not legal advice or approval
+to publish or commercially redistribute those bundled binaries.
+MIT License
+
+Copyright (c) 2026 최노아(Noah-Choi)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

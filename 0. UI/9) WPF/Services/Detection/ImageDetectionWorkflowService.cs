@@ -123,7 +123,7 @@ namespace MvcVisionSystem
                     return;
                 }
 
-                if (!result.Succeeded && allowSmokeFallback)
+                if (!result.Succeeded && allowSmokeFallback && view.IsCurrentImage?.Invoke(targetImagePath) != false)
                 {
                     view.AppendLog($"\uCD94\uB860 \uC2E4\uD328, \uD14C\uC2A4\uD2B8 \uACBD\uB85C\uB85C \uC804\uD658: {Path.GetFileName(targetImagePath)}");
                     inferencePath = "smoke fallback";
@@ -410,6 +410,19 @@ namespace MvcVisionSystem
             string requestModelIdentity = "",
             InferenceResultSource requestSource = null)
         {
+            YoloWorkerSmokeTestResult StaleResult()
+            {
+                string staleSummary = OpenVisionLanguageService.T("WpfInference.Run.StaleNotApplied");
+                view.AppendLog(staleSummary);
+                return new YoloWorkerSmokeTestResult
+                {
+                    Succeeded = false,
+                    Summary = staleSummary,
+                    ImagePath = imagePath,
+                    Errors = new[] { staleSummary }
+                };
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             var stopwatch = Stopwatch.StartNew();
             PythonModelSettings settings = requestSettings ?? CloneSettings(settingsAccessor());
@@ -494,6 +507,9 @@ namespace MvcVisionSystem
                 };
             }
 
+            // Interactive sends read the live canvas. A switch during readiness would send B to a waiter for A.
+            if (applyToCanvas && view.IsCurrentImage?.Invoke(imagePath) == false) return StaleResult();
+
             DetectionResultApplicationService detectionResults = resultsAccessor();
             using var completionWaiter = new DetectionWorkerCompletionWaiter(
                 detectionResults,
@@ -530,17 +546,7 @@ namespace MvcVisionSystem
                 }
 
                 if (completed.Reason == DetectionCandidateUpdateReason.StaleResultIgnored)
-                {
-                    string staleSummary = OpenVisionLanguageService.T("WpfInference.Run.StaleNotApplied");
-                    view.AppendLog(staleSummary);
-                    return new YoloWorkerSmokeTestResult
-                    {
-                        Succeeded = false,
-                        Summary = staleSummary,
-                        ImagePath = imagePath,
-                        Errors = new[] { staleSummary }
-                    };
-                }
+                    return StaleResult();
 
                 if (completed.Reason == DetectionCandidateUpdateReason.RequestFailed)
                 {
@@ -575,17 +581,7 @@ namespace MvcVisionSystem
                     return new YoloWorkerSmokeTestResult { ImagePath = imagePath, Summary = OpenVisionLanguageService.T("WpfInference.Run.SourceChanged") };
                 IReadOnlyList<DefectInfo> defects = detectionResults.GetLastDefects();
                 if (view.IsCurrentImage?.Invoke(imagePath) == false)
-                {
-                    string staleSummary = OpenVisionLanguageService.T("WpfInference.Run.StaleNotApplied");
-                    view.AppendLog(staleSummary);
-                    return new YoloWorkerSmokeTestResult
-                    {
-                        Succeeded = false,
-                        Summary = staleSummary,
-                        ImagePath = imagePath,
-                        Errors = new[] { staleSummary }
-                    };
-                }
+                    return StaleResult();
                 IReadOnlyList<DefectInfo> rawDefects = completed.RawResult?.Defects ?? defects;
                 IReadOnlyList<YoloWorkerSmokeCandidate> candidates = rawDefects
                     .Select((defect, index) =>

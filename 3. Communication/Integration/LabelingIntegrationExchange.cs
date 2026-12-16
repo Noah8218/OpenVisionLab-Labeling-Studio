@@ -1,9 +1,11 @@
 using OpenVisionLab.Integration.Contracts;
+using MvcVisionSystem.Yolo;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace MvcVisionSystem._3._Communication.Integration
@@ -22,12 +24,13 @@ namespace MvcVisionSystem._3._Communication.Integration
         public string Sha256 { get; }
         public byte[] GetBytes() => (byte[])bytes.Clone();
 
-        internal static LabelingIntegrationFileSnapshot Read(string path)
+        internal static LabelingIntegrationFileSnapshot Read(string path, int maximumByteLength = 256 * 1024 * 1024)
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (stream.Length > 256L * 1024 * 1024)
-                throw new InvalidDataException("A review artifact exceeds the 256 MiB limit.");
-            byte[] content = new byte[checked((int)stream.Length)];
+            long length = stream.Length;
+            if (length > maximumByteLength)
+                throw new InvalidDataException($"A review artifact exceeds the {maximumByteLength} byte limit.");
+            byte[] content = new byte[checked((int)length)];
             stream.ReadExactly(content);
             if (stream.ReadByte() != -1)
                 throw new InvalidDataException("A review artifact changed length while being read.");
@@ -46,6 +49,28 @@ namespace MvcVisionSystem._3._Communication.Integration
             stream.Write(bytes);
             stream.Flush(flushToDisk: true);
         }
+    }
+
+    public sealed class C3DReviewCandidate
+    {
+        internal C3DReviewCandidate(Guid transactionId, string handoffSha256, C3DHeightGridInput source,
+            C3DReviewRegionInput region, YoloDatasetIndustrialIdentity industrialIdentity, C3DGridReview initialReview)
+        {
+            TransactionId = transactionId;
+            HandoffSha256 = handoffSha256;
+            Source = source;
+            Region = region;
+            IndustrialIdentity = industrialIdentity;
+            InitialReview = initialReview;
+        }
+
+        public Guid TransactionId { get; }
+        public string HandoffSha256 { get; }
+        public C3DHeightGridInput Source { get; }
+        public C3DReviewRegionInput Region { get; }
+        public YoloDatasetIndustrialIdentity IndustrialIdentity { get; }
+        public C3DGridReview InitialReview { get; }
+        internal IReadOnlyList<string> SourceGroupKeys { get; init; } = Array.Empty<string>();
     }
 
     public sealed class LabelingIntegrationReviewInput
@@ -90,6 +115,10 @@ namespace MvcVisionSystem._3._Communication.Integration
     public static class LabelingIntegrationExchange
     {
         public const string ApplicationId = "OpenVisionLab.LabelingStudio";
+        public const string C3DEditableRegionRole = "c3d-editable-region";
+        public const string C3DSourceGroupRole = "c3d-source-group";
+        private const int ReviewEnvelopeMaximumBytes = 1024 * 1024;
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
         /// <summary>Captures the exact verified input bytes before an editor workspace is created.</summary>
         public static LabelingIntegrationReviewInput ReadReviewInput(
@@ -101,9 +130,9 @@ namespace MvcVisionSystem._3._Communication.Integration
             string directory = GetTransactionDirectory(exchangeRoot, transactionId);
             string handoffPath = RequireContainedPath(directory, IntegrationTransactionLayout.HandoffFileName);
             LabelingIntegrationFileSnapshot envelope = LabelingIntegrationFileSnapshot.Read(handoffPath);
-            IntegrationHandoffV2 handoff = IntegrationContractJson.DeserializeHandoffV2(envelope.GetBytes());
-            if (handoff.TransactionId != transactionId)
-                throw new InvalidDataException("Review transaction identity does not match its directory.");
+            IntegrationHandoffV2 handoff = ParseReviewHandoff(envelope, transactionId);
+            if (HasC3DReviewMarker(handoff))
+                throw new InvalidDataException("A C3D handoff cannot be opened as an image review.");
             EnsureConsumerIdentity(handoff, consumerBuild);
             foreach (IntegrationArtifactReference artifact in handoff.Context.Artifacts)
             {
@@ -124,6 +153,144 @@ namespace MvcVisionSystem._3._Communication.Integration
             return new LabelingIntegrationReviewInput(
                 Path.GetFullPath(exchangeRoot), handoff, envelope.Sha256, image);
         }
+
+        internal static bool HasC3DReviewMarker(IntegrationHandoffV2 handoff) =>
+            handoff.Context.Modality == IntegrationInspectionModality.ThreeD
+            || handoff.Context.InputKind == IntegrationInspectionInputKind.HeightMap
+            || handoff.Context.Artifacts.Any(artifact =>
+                string.Equals(artifact.Role.Trim(), C3DEditableRegionRole, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(artifact.Role.Trim(), C3DSourceGroupRole, StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(artifact.Role.Trim(), IntegrationArtifactRoles.InspectionSource, StringComparison.OrdinalIgnoreCase)
+                    && HasC3DExtension(artifact.RelativePath)));
+
+        internal static (string Directory, string Path, LabelingIntegrationFileSnapshot Envelope) CaptureC3DReviewHandoff(
+            string exchangeRoot, Guid transactionId)
+        {
+            string directory = GetTransactionDirectory(exchangeRoot, transactionId);
+            string path = RequireContainedPath(directory, IntegrationTransactionLayout.HandoffFileName);
+            return (directory, path, LabelingIntegrationFileSnapshot.Read(path, ReviewEnvelopeMaximumBytes));
+        }
+
+        internal static IntegrationHandoffV2 ParseReviewHandoff(LabelingIntegrationFileSnapshot snapshot, Guid transactionId)
+        {
+            byte[] bytes = snapshot.GetBytes();
+            using JsonDocument json = JsonDocument.Parse(bytes);
+            C3DReviewRegionInput.ValidateUniqueProperties(json.RootElement);
+            IntegrationHandoffV2 handoff = IntegrationContractJson.DeserializeHandoffV2(bytes);
+            if (handoff.TransactionId != transactionId)
+                throw new InvalidDataException("Review transaction identity does not match its directory.");
+            return handoff;
+        }
+
+        public static C3DReviewCandidate ReadC3DReviewInput(
+            string exchangeRoot, Guid transactionId, IntegrationApplicationIdentity consumerBuild)
+        {
+            var (directory, path, envelope) = CaptureC3DReviewHandoff(exchangeRoot, transactionId);
+            return ReadC3DReviewInput(directory, path, envelope, ParseReviewHandoff(envelope, transactionId), consumerBuild);
+        }
+
+        internal static C3DReviewCandidate ReadC3DReviewInput(
+            string directory, string handoffPath, LabelingIntegrationFileSnapshot envelope,
+            IntegrationHandoffV2 handoff, IntegrationApplicationIdentity consumerBuild)
+        {
+            ArgumentNullException.ThrowIfNull(consumerBuild);
+            IntegrationInspectionContextV2 context = handoff.Context;
+            if (context.Modality != IntegrationInspectionModality.ThreeD || context.InputKind != IntegrationInspectionInputKind.HeightMap)
+                throw new InvalidDataException("A C3D review requires a ThreeD heightMap handoff.");
+            EnsureConsumerBuildMatches(context.ConsumerBuild, consumerBuild);
+            RequireUnacknowledgedC3D(directory);
+
+            var roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (IntegrationArtifactReference artifact in context.Artifacts)
+            {
+                string path = RequireContainedPath(directory, artifact.RelativePath);
+                if (!roles.Add(artifact.Role.Trim()) || !paths.Add(path))
+                    throw new InvalidDataException("C3D handoff artifact roles and relative paths must be unique.");
+            }
+
+            RequireContextArtifact(handoff, IntegrationArtifactRoles.MachineProject);
+            IntegrationArtifactReference sourceRef = RequireContextArtifact(handoff, IntegrationArtifactRoles.InspectionSource);
+            IntegrationArtifactReference recipeRef = RequireContextArtifact(handoff, IntegrationArtifactRoles.InspectionRecipe);
+            IntegrationArtifactReference regionRef = RequireContextArtifact(handoff, C3DEditableRegionRole);
+            IntegrationArtifactReference groupRef = RequireContextArtifact(handoff, C3DSourceGroupRole);
+            if (!HasC3DExtension(sourceRef.RelativePath) || !SameSha256(sourceRef.Sha256, context.InputSha256)
+                || !SameSha256(recipeRef.Sha256, context.RecipeSha256))
+                throw new InvalidDataException("C3D source and recipe must match the handoff context hashes and source format.");
+
+            C3DHeightGridInput source = C3DHeightGridInput.Read(RequireContainedPath(directory, sourceRef.RelativePath));
+            if (sourceRef.ByteLength != 8L + 4L * source.SampleCount || !SameSha256(source.SourceSha256, sourceRef.Sha256))
+                throw new InvalidDataException("The C3D source bytes do not match the declared artifact.");
+
+            C3DReviewRegionInput region = C3DReviewRegionInput.Read(RequireContainedPath(directory, regionRef.RelativePath));
+            if (!SameSha256(region.FileSha256, regionRef.Sha256) || region.ByteLength != regionRef.ByteLength)
+                throw new InvalidDataException("The C3D region bytes do not match the declared artifact.");
+            if (!region.MatchesSource(source) || region.FrameId != context.FrameId || region.Unit != context.Unit)
+                throw new InvalidDataException("C3D region source, dimensions, frame or unit do not match the handoff.");
+            if (region.Cells.Any(cell => !source.IsSampleValid(cell.Row, cell.Column)))
+                throw new InvalidDataException("A C3D candidate cannot select sensor-invalid cells.");
+
+            var group = ReadC3DSourceGroup(directory, groupRef, sourceRef.RelativePath, context.AcquisitionId);
+            foreach (IntegrationArtifactReference artifact in context.Artifacts)
+            {
+                if (artifact != sourceRef && artifact != regionRef && artifact != groupRef)
+                    ThrowIfInvalid(IntegrationContractValidator.ValidateArtifactFile(artifact, directory));
+            }
+            string recheckedHandoffPath = RequireContainedPath(directory, IntegrationTransactionLayout.HandoffFileName);
+            if (recheckedHandoffPath != handoffPath
+                || envelope.Sha256 != LabelingIntegrationFileSnapshot.Read(recheckedHandoffPath, ReviewEnvelopeMaximumBytes).Sha256)
+                throw new InvalidDataException("The C3D handoff changed while its artifacts were being read.");
+            RequireUnacknowledgedC3D(directory);
+
+            C3DGridReview review = C3DGridReview.Create(source, context.InputSha256, region.GridWidth, region.GridHeight);
+            var keys = new List<string>();
+            if (group.SourceGroupId != YoloDatasetSourceGroupService.Unknown) keys.Add("group:" + group.SourceGroupId);
+            if (group.CaptureBundleId != YoloDatasetSourceGroupService.Unknown) keys.Add("capture:" + group.CaptureBundleId);
+            keys.AddRange(group.LineageSourceIds.Select(id => "source:" + id));
+            return new C3DReviewCandidate(handoff.TransactionId, envelope.Sha256, source, region, group.IndustrialIdentity, review)
+            {
+                SourceGroupKeys = keys.AsReadOnly()
+            };
+        }
+
+        private static YoloDatasetSourceGroupResolution ReadC3DSourceGroup(string directory,
+            IntegrationArtifactReference reference, string sourcePath, string acquisitionId)
+        {
+            LabelingIntegrationFileSnapshot snapshot = LabelingIntegrationFileSnapshot.Read(RequireContainedPath(directory, reference.RelativePath));
+            if (snapshot.ByteLength != reference.ByteLength || !SameSha256(snapshot.Sha256, reference.Sha256))
+                throw new InvalidDataException("The C3D source-group bytes do not match the declared artifact.");
+
+            byte[] bytes = snapshot.GetBytes();
+            using JsonDocument json = JsonDocument.Parse(bytes);
+            C3DReviewRegionInput.ValidateUniqueProperties(json.RootElement, StringComparer.OrdinalIgnoreCase);
+            if (json.RootElement.ValueKind != JsonValueKind.Object
+                || !json.RootElement.TryGetProperty("schemaVersion", out JsonElement schema)
+                || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out int version)
+                || version != YoloDatasetSourceGroupService.SchemaVersion)
+                throw new InvalidDataException("A C3D source-group requires schemaVersion 1.");
+            YoloDatasetSourceGroupLoadResult group = YoloDatasetSourceGroupService.Parse(reference.RelativePath, StrictUtf8.GetString(bytes));
+            if (!group.IsValid || group.Entries.Count != 1)
+                throw new InvalidDataException("A C3D source-group requires one valid entry. " + group.Summary);
+            var resolved = YoloDatasetSourceGroupService.Resolve(group, sourcePath);
+            if (!string.Equals(group.Entries[0].RelativeImagePath, sourcePath, StringComparison.OrdinalIgnoreCase)
+                || resolved.IndustrialIdentity == null || resolved.IndustrialIdentity.CaptureId != acquisitionId)
+                throw new InvalidDataException("C3D source-group path, industrial identity or acquisition ID does not match the handoff.");
+            return resolved;
+        }
+
+        private static void RequireUnacknowledgedC3D(string directory)
+        {
+            string acknowledgement = RequireContainedPath(directory, IntegrationTransactionLayout.AcknowledgementFileName);
+            string result = RequireContainedPath(directory, IntegrationTransactionLayout.ResultFileName);
+            if (File.Exists(acknowledgement) || Directory.Exists(acknowledgement) || File.Exists(result) || Directory.Exists(result))
+                throw new InvalidDataException("A C3D candidate cannot be opened after acknowledgement or a terminal result.");
+        }
+
+        private static bool SameSha256(string left, string right) =>
+            string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+        private static bool HasC3DExtension(string path) =>
+            string.Equals(Path.GetExtension(path), ".c3d", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>A session lease is local coordination, not an ACK, save, or result.</summary>
         internal static FileStream AcquireReviewLease(string exchangeRoot, Guid transactionId)
@@ -646,8 +813,13 @@ namespace MvcVisionSystem._3._Communication.Integration
             IntegrationApplicationIdentity consumerBuild)
         {
             ValidateLabelingConsumer(handoff);
-            IntegrationApplicationIdentity expected = handoff.Context.ConsumerBuild;
-            if (!string.Equals(expected.ApplicationId, consumerBuild.ApplicationId, StringComparison.Ordinal)
+            EnsureConsumerBuildMatches(handoff.Context.ConsumerBuild, consumerBuild);
+        }
+
+        private static void EnsureConsumerBuildMatches(IntegrationApplicationIdentity expected, IntegrationApplicationIdentity consumerBuild)
+        {
+            if (!string.Equals(expected.ApplicationId, ApplicationId, StringComparison.Ordinal)
+                || !string.Equals(expected.ApplicationId, consumerBuild.ApplicationId, StringComparison.Ordinal)
                 || !string.Equals(expected.ApplicationVersion, consumerBuild.ApplicationVersion, StringComparison.Ordinal)
                 || !string.Equals(expected.SourceCommit, consumerBuild.SourceCommit, StringComparison.OrdinalIgnoreCase)
                 || expected.SourceState != consumerBuild.SourceState)

@@ -473,7 +473,26 @@ namespace MvcVisionSystem
 
                 }
                 if (!isApplicationCloseApproved && context.IsLabelingStageActiveProvider?.Invoke() == true)
+                {
                     detectionOverlays.AddRange(context.LabelSuspicionOverlaysProvider?.Invoke() ?? Array.Empty<RoiImageCanvasDetectionOverlay>());
+                    if (CanvasPanelViewModel?.IsTemporaryOriginalView != true && context.PreviousBoxPreviewProvider?.Invoke() is { } preview)
+                    {
+                        var classItem = context.ClassCatalogProvider?.Invoke()?.FirstOrDefault(item =>
+                            string.Equals(item.Text, preview.ClassName, StringComparison.OrdinalIgnoreCase));
+                        DrawingColor color = classItem?.DrawBrush is System.Windows.Media.SolidColorBrush brush
+                            ? DrawingColor.FromArgb(brush.Color.A, brush.Color.R, brush.Color.G, brush.Color.B)
+                            : DrawingColor.DeepSkyBlue;
+                        detectionOverlays.Add(new RoiImageCanvasDetectionOverlay
+                        {
+                            Bounds = preview.ToRectangle(),
+                            Color = color,
+                            DisplayLabel = preview.ClassName,
+                            IsSelected = true,
+                            IsLabelingSuggestion = true,
+                            IsHitTestVisible = false
+                        });
+                    }
+                }
                 MainCanvasViewModel.SetDetectionOverlays(detectionOverlays);
 
                 if (showLabels)
@@ -673,6 +692,12 @@ namespace MvcVisionSystem
                 return;
             }
 
+            if (CanvasPanelViewModel.IsTemporaryOriginalView)
+            {
+                ClearSegmentationOverlays();
+                return;
+            }
+
             bool showSavedLabels = CanvasPanelViewModel.IsLabelLayerVisible;
             bool showSmartMaskPrompts = smartMaskPromptSession.HasSession;
             bool showFourPointBoxDraft = fourPointBoxService.HasDraft;
@@ -768,16 +793,23 @@ namespace MvcVisionSystem
                     // Keep the operation-specific candidate label in the overlay contract;
                     // the canvas renderer hides draft badges so the reference editor stays clean.
                     bool isSmartMaskCandidateDraft = context.SmartMaskCandidateEditAvailableProvider?.Invoke() == true;
+                    bool isRedrawEdge = isSmartMaskCandidateDraft && CanvasPanelViewModel.IsSmartMaskRedrawEdge;
                     MaskRegionOperation candidateOperation = context.SmartMaskCandidateRegionOperationProvider?.Invoke()
                         ?? MaskRegionOperation.Add;
+                    string label = isRedrawEdge
+                        ? "EDGE PREVIEW"
+                        : isSmartMaskCandidateDraft
+                            ? $"CANDIDATE {(candidateOperation == MaskRegionOperation.Subtract ? "SUBTRACT" : "ADD")} {polygonAnnotationService.Points.Count}"
+                            : string.Empty;
+                    DrawingColor boundaryColor = isSmartMaskCandidateDraft && !isRedrawEdge
+                        ? candidateOperation == MaskRegionOperation.Subtract
+                            ? DrawingColor.FromArgb(220, 100, 90)
+                            : DrawingColor.FromArgb(80, 210, 120)
+                        : GetClassDrawColor(GetSelectedClassName());
                     overlays.Add(new RoiImageCanvasPolygonOverlay(
                         polygonAnnotationService.Points,
-                        isSmartMaskCandidateDraft
-                            ? $"CANDIDATE {(candidateOperation == MaskRegionOperation.Subtract ? "SUBTRACT" : "ADD")} {polygonAnnotationService.Points.Count}"
-                            : string.Empty,
-                        isSmartMaskCandidateDraft && candidateOperation == MaskRegionOperation.Subtract
-                            ? DrawingColor.FromArgb(220, 100, 90)
-                            : isSmartMaskCandidateDraft ? DrawingColor.FromArgb(80, 210, 120) : GetClassDrawColor(GetSelectedClassName()),
+                        label,
+                        boundaryColor,
                         polygonAnnotationService.IsClosed,
                         isDraft: true,
                         className: isSmartMaskCandidateDraft ? null : GetSelectedClassName(),
@@ -908,24 +940,29 @@ namespace MvcVisionSystem
             MaskCandidateEditSnapshot editedSnapshot = context.SmartMaskCandidateEditSnapshotProvider?.Invoke();
             if (editedSnapshot != null)
             {
-                if (editedSnapshot.IsEmpty
-                    || editedSnapshot.MaskSize.IsEmpty
-                    || editedSnapshot.MaskBounds.IsEmpty)
-                {
-                    return;
-                }
+                if (editedSnapshot.MaskSize.IsEmpty) return;
+                if (!editedSnapshot.IsEmpty && !editedSnapshot.MaskBounds.IsEmpty)
+                    maskOverlays.Add(new RoiImageCanvasMaskOverlay(
+                        $"smart-mask-candidate:{candidate.Index}",
+                        editedSnapshot.MaskData, editedSnapshot.MaskSize, editedSnapshot.MaskBounds,
+                        candidateColor, candidateOpacity, editedSnapshot.RenderVersion, showMarker: false));
 
-                maskOverlays.Add(new RoiImageCanvasMaskOverlay(
-                    $"smart-mask-candidate:{candidate.Index}",
-                    editedSnapshot.MaskData,
-                    editedSnapshot.MaskSize,
-                    editedSnapshot.MaskBounds,
-                    candidateColor,
-                    candidateOpacity,
-                    editedSnapshot.RenderVersion,
-                    isSelected: false,
-                    label: string.Empty,
-                    showMarker: false));
+                // An erased candidate still needs the removed pixels from its predecessor.
+                if (context.SmartMaskDifferenceProvider?.Invoke() is { } change)
+                {
+                    if (change.AddedCount > 0)
+                        AddChange("added", change.Added, DrawingColor.FromArgb(82, 223, 202));
+                    if (change.RemovedCount > 0)
+                        AddChange("removed", change.Removed, DrawingColor.FromArgb(255, 153, 112));
+
+                    void AddChange(string kind, byte[] mask, DrawingColor color)
+                    {
+                        var size = editedSnapshot.MaskSize;
+                        maskOverlays.Add(new RoiImageCanvasMaskOverlay(
+                            $"smart-mask-{kind}:{candidate.Index}:{change.Step}", mask, size,
+                            SegmentationGeometry.GetMaskBounds(mask, size), color, 0.72F, change.Version, showMarker: false));
+                    }
+                }
                 return;
             }
 
@@ -1059,6 +1096,7 @@ namespace MvcVisionSystem
         internal PolygonBoundaryEditWorkflowService PolygonBoundaryEditWorkflowService { get; init; }
         internal SmartMaskPromptSessionService SmartMaskPromptSession { get; init; }
         internal Func<MaskCandidateEditSnapshot> SmartMaskCandidateEditSnapshotProvider { get; init; }
+        internal Func<SmartMaskDifference> SmartMaskDifferenceProvider { get; init; }
         internal Func<bool> SmartMaskCandidateEditAvailableProvider { get; init; }
         internal Func<MaskRegionOperation> SmartMaskCandidateRegionOperationProvider { get; init; }
         internal FourPointBoxService FourPointBoxService { get; init; }
@@ -1102,5 +1140,6 @@ namespace MvcVisionSystem
         internal Func<bool> IsInferenceStageActiveProvider { get; init; }
         internal Func<IReadOnlyList<WpfClassCatalogListItem>> ClassCatalogProvider { get; init; }
         internal Func<IReadOnlyList<RoiImageCanvasDetectionOverlay>> LabelSuspicionOverlaysProvider { get; init; }
+        internal Func<YoloWorkerSmokeCandidate> PreviousBoxPreviewProvider { get; init; }
     }
 }

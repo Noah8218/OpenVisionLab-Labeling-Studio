@@ -22,6 +22,16 @@ namespace MvcVisionSystem
         private readonly ModelComparisonWorkflowAdapterContext context;
         private bool workspaceConfigured;
         private bool workspaceRunStarting;
+        private bool openingLabelReview;
+        private bool returningFromLabelReview;
+        private WorkspaceLabelReview labelReview;
+
+        private sealed record WorkspaceLabelReview(
+            LabelingProjectData Data,
+            string RecipeName,
+            string ImagePath,
+            string DecisionErrorKind,
+            ModelComparisonWorkspaceViewModel.LabelReviewSelection Selection);
 
         // A run uses the workspace's A/B selection when the comparison stage is shown or when the workspace itself
         // started it; otherwise it is the legacy current-versus-latest comparison of the training and inference views.
@@ -92,14 +102,116 @@ namespace MvcVisionSystem
                     Workspace.SetPreview(ModelComparisonPreviewPresentationService.Build(pair, BuildClassColors()));
                     foreach (ModelComparisonImagePair image in Workspace.Images.Where(image => image.ThumbnailSource == null)) image.ThumbnailSource = ModelComparisonPreviewPresentationService.BuildThumbnail(image.Baseline);
                 },
-                path => { if (context.IsWorkspaceBusyProvider?.Invoke() != true) context.ReviewWorkspaceLabels?.Invoke(path); }, UndoWorkspaceAdoption);
+                null, UndoWorkspaceAdoption);
+            Workspace.ConfigureLabelReview(OpenWorkspaceLabelReview, ReturnFromWorkspaceLabelReview);
             Workspace.ConfigureDecisionRules(SaveDecisionRule, context.EvaluateDecisionRule, UndoDecisionRuleSave);
             Workspace.RefreshRequested += RefreshWorkspace;
         }
 
+        private void OpenWorkspaceLabelReview(string path, string expectedSha256, string decisionErrorKind)
+        {
+            if (disposed || openingLabelReview || labelReview != null || context.IsApplicationCloseApproved?.Invoke() == true
+                || context.IsWorkspaceBusyProvider?.Invoke() == true || context.IsComparisonStageActiveProvider?.Invoke() != true
+                || context.ReviewWorkspaceLabels == null || context.ReturnToWorkspace == null || projectData == null)
+                return;
+
+            if (string.IsNullOrWhiteSpace(path) || expectedSha256?.Length != 64)
+            {
+                Workspace.SetLocalizedStatus("ImageChanged");
+                return;
+            }
+
+            ModelComparisonWorkspaceViewModel workspace = Workspace;
+            var review = new WorkspaceLabelReview(projectData, context.RecipeNameProvider?.Invoke(), path, decisionErrorKind,
+                workspace.CaptureLabelReviewSelection());
+            openingLabelReview = true;
+            try
+            {
+                // Keep the verified source stable through the synchronous editor handoff.
+                using var image = File.OpenRead(path);
+                if (!string.Equals(HashingService.ComputeStreamSha256(image), expectedSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    workspace.SetLocalizedStatus("ImageChanged");
+                    return;
+                }
+
+                if (context.ReviewWorkspaceLabels(path) && IsSameReviewRecipe(review)
+                    && ModelComparisonWorkspaceViewModel.SamePath(path, context.ActiveImagePathProvider?.Invoke()))
+                {
+                    labelReview = review;
+                    workspace.SetLabelReview(path, active: true, decisionErrorKind);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                workspace.SetLocalizedStatus("ImageChanged");
+                context.AppendLog?.Invoke(error.Message);
+            }
+            finally
+            {
+                openingLabelReview = false;
+            }
+        }
+
+        private bool IsSameReviewRecipe(WorkspaceLabelReview review)
+            => ReferenceEquals(review.Data, projectData)
+                && string.Equals(review.RecipeName, context.RecipeNameProvider?.Invoke(), StringComparison.OrdinalIgnoreCase);
+
+        internal void OnReviewAnnotationsSaved(string path, bool hadChanges)
+        {
+            if (hadChanges && labelReview is { } review && IsSameReviewRecipe(review)
+                && ModelComparisonWorkspaceViewModel.SamePath(review.ImagePath, path))
+                Workspace?.SetPreviousEvaluation(review.ImagePath);
+        }
+
+        internal void CancelWorkspaceLabelReview()
+        {
+            if (openingLabelReview || returningFromLabelReview || labelReview == null)
+                return;
+
+            labelReview = null;
+            Workspace?.SetLabelReview(null, active: false);
+        }
+
+        private void ReturnFromWorkspaceLabelReview()
+        {
+            if (disposed || returningFromLabelReview || labelReview == null
+                || context.IsApplicationCloseApproved?.Invoke() == true || context.IsWorkspaceBusyProvider?.Invoke() == true)
+                return;
+
+            WorkspaceLabelReview review = labelReview;
+            ModelComparisonWorkspaceViewModel workspace = Workspace;
+            if (!IsSameReviewRecipe(review) || workspace == null || workspace.CaptureLabelReviewSelection() != review.Selection
+                || !ModelComparisonWorkspaceViewModel.SamePath(review.ImagePath, context.ActiveImagePathProvider?.Invoke()))
+            {
+                CancelWorkspaceLabelReview();
+                return;
+            }
+
+            returningFromLabelReview = true;
+            try
+            {
+                if (context.ReturnToWorkspace?.Invoke() == true)
+                {
+                    labelReview = null;
+                    workspace.SetLabelReview(review.ImagePath, active: false, review.DecisionErrorKind);
+                }
+            }
+            finally
+            {
+                returningFromLabelReview = false;
+            }
+        }
+
         internal void RefreshWorkspace()
         {
-            if (disposed || Workspace == null || context.IsApplicationCloseApproved?.Invoke() == true) return;
+            if (disposed || openingLabelReview || returningFromLabelReview || Workspace == null
+                || context.IsApplicationCloseApproved?.Invoke() == true) return;
+            if (labelReview != null)
+            {
+                if (IsSameReviewRecipe(labelReview)) return;
+                CancelWorkspaceLabelReview();
+            }
             LabelingProjectData data = projectData;
             if (data?.ProjectSettings == null) return;
             // Running a comparison needs a dataset readiness report. The legacy training panel produced it only after its
@@ -131,7 +243,14 @@ namespace MvcVisionSystem
             Workspace.SetContext(models, reports, hashes, version?.DatasetVersionId, version?.ContentSha256, settings.ModelEngine, settings.ProjectRootPath,
                 settings.MinimumDetectionConfidence, LearningWorkflowViewModel?.IsRunModelComparisonEnabled == true, context.IsWorkspaceBusyProvider?.Invoke() == true, data.OutputRootPath, data.ProjectSettings.DatasetPurpose, sizes,
                 RecipeDatasetVersionPresentationService.BuildLabels(context.ManifestPathProvider?.Invoke(), version));
-            try { Workspace.SetDecisionRuleContext(data.ProjectSettings.ModelRegistry.TrainingRuns, data.ClassNamedList?.Select(item => item?.Text ?? string.Empty).ToArray(), RecipeDatasetVersionService.CreateDecisionReviewEvidenceSha256(data)); }
+            try
+            {
+                Workspace.SetDecisionRuleContext(data.ProjectSettings.ModelRegistry.TrainingRuns,
+                    data.ClassNamedList?.Select(item => item?.Text ?? string.Empty).ToArray(),
+                    RecipeDatasetVersionService.CreateDecisionReviewEvidenceSha256(data));
+                if (version != null) Workspace.SetPreviousEvaluation(null);
+                Workspace.SetLabelReview(null, active: false);
+            }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
                 Workspace.SetDecisionRuleContext(data.ProjectSettings.ModelRegistry.TrainingRuns, data.ClassNamedList?.Select(item => item?.Text ?? string.Empty).ToArray(), string.Empty);
@@ -147,6 +266,8 @@ namespace MvcVisionSystem
         {
             if (disposed || context.IsApplicationCloseApproved?.Invoke() == true || context.IsWorkspaceBusyProvider?.Invoke() == true || run == null) return;
             LabelingProjectData data = projectData;
+            if (Workspace.HasPreviousEvaluation)
+                RefreshWorkspace();
             if (!data.ProjectSettings.ModelRegistry.TrainingRuns.Contains(run) || data.ProjectSettings.ExternalYoloDataset.UseForTraining)
             { Workspace.SetLocalizedStatus("RuleRawUnavailable"); return; }
             try
@@ -602,6 +723,17 @@ namespace MvcVisionSystem
                     Workspace.CompleteAdoption(false, OpenVisionLanguageService.T("WpfComparisonWorkspace.WeightsChanged"));
                     return;
                 }
+                IReadOnlyList<ModelComparisonImageReview> images = row.Run.GroundTruthReview?.ImageReviews;
+                if (images == null || images.Count == 0 || images.Count != row.Run.EvidenceCount)
+                {
+                    Workspace.SetLocalizedStatus("AdoptImages");
+                    return;
+                }
+                if (images.Any(image => !ModelArtifactStoreService.Verify(image.ImagePath, image.ImageSha256)))
+                {
+                    Workspace.SetLocalizedStatus("AdoptImageFile");
+                    return;
+                }
                 ModelCandidateLifecycleResult result = context.AdoptWorkspaceModel?.Invoke(row.History, row.Run, reason);
                 committed = result?.IsCommitted == true;
                 Workspace.CompleteAdoption(result?.IsCommitted == true, result?.IsCommitted == true
@@ -672,6 +804,7 @@ namespace MvcVisionSystem
         public void Dispose()
         {
             if (disposed) return;
+            CancelWorkspaceLabelReview();
             disposed = true;
             if (adoptionUndoTimer != null) { adoptionUndoTimer.Stop(); adoptionUndoTimer.Tick -= OnAdoptionUndoExpired; }
             if (workspaceConfigured && Workspace != null) { Workspace.RefreshRequested -= RefreshWorkspace; Workspace.HideAdoptionUndoNotice(); }
@@ -1066,7 +1199,10 @@ namespace MvcVisionSystem
         internal Func<WpfModelRegistryHistoryItem, WpfModelBenchmarkRun, string, ModelCandidateLifecycleResult> AdoptWorkspaceModel { get; init; }
         internal Func<string, ModelCandidateLifecycleResult> UndoWorkspaceAdoption { get; init; }
         internal Dispatcher UiDispatcher { get; init; }
-        internal Action<string> ReviewWorkspaceLabels { get; init; }
+        internal Func<string, bool> ReviewWorkspaceLabels { get; init; }
+        internal Func<bool> ReturnToWorkspace { get; init; }
+        internal Func<string> ActiveImagePathProvider { get; init; }
+        internal Func<string> RecipeNameProvider { get; init; }
         internal Func<string> PendingTrainingBaselineWeightsPathProvider { get; init; }
         internal Func<string> LastAutoAppliedTrainingWeightsPathProvider { get; init; }
         internal Func<WpfTrainingWeightsComparison> BuildCurrentTrainingWeightsComparison { get; init; }

@@ -68,6 +68,7 @@ namespace MvcVisionSystem
         private Action<double> displayConfidenceChanged;
         private string detailText = "AI \uD6C4\uBCF4 \uC5C6\uC74C";
         private string candidateCountSummaryText = "AI \uD6C4\uBCF4 0\uAC1C";
+        private string visibleConfirmationText = OpenVisionLab.OpenVisionLanguageService.T("WpfCandidate.ConfirmVisible.Save");
         private string selectedCandidateSummaryText = "\uC120\uD0DD: AI \uD6C4\uBCF4 \uC5C6\uC74C";
         private WpfCandidateReviewListItem selectedCandidate;
         private bool isConfirmSelectedEnabled;
@@ -140,7 +141,7 @@ namespace MvcVisionSystem
         private Action<WpfCandidateReviewListItem> candidateSelectionChangedAction = _ => { };
         private Action<string> candidateClassFilterChangedAction = _ => { };
         private bool isRefreshingCandidateClassFilters;
-        private string selectedCandidateClassFilter = "모든 클래스";
+        private string selectedCandidateClassFilter = string.Empty;
         private Action<WpfModelComparisonHistoryItem> modelComparisonHistorySelectionChangedAction = _ => { };
         private ICommand togglePatchCoreHeatmapCommand = new RelayCommand(NoOpCommand);
         private Visibility patchCoreHeatmapVisibility = Visibility.Collapsed;
@@ -285,7 +286,7 @@ namespace MvcVisionSystem
 
         public ObservableCollection<string> CandidateClassFilters { get; } = new ObservableCollection<string>
         {
-            "모든 클래스"
+            string.Empty
         };
 
         public ObservableCollection<string> ReviewHistory { get; } = new ObservableCollection<string>();
@@ -318,19 +319,20 @@ namespace MvcVisionSystem
             get => selectedCandidateClassFilter;
             set
             {
-                string normalized = string.IsNullOrWhiteSpace(value) ? "모든 클래스" : value;
-                if (SetProperty(ref selectedCandidateClassFilter, normalized)
-                    && !isRefreshingCandidateClassFilters)
+                if (isRefreshingCandidateClassFilters) return;
+                string normalized = value?.Trim() ?? string.Empty;
+                if (SetProperty(ref selectedCandidateClassFilter, normalized))
                 {
+                    OnPropertyChanged(nameof(CandidateClassFilterSummaryText));
                     candidateClassFilterChangedAction(normalized);
                 }
             }
         }
 
         public string CandidateClassFilterSummaryText
-            => SelectedCandidateClassFilter == "모든 클래스"
-                ? "클래스: 전체"
-                : $"클래스: {SelectedCandidateClassFilter}";
+            => string.IsNullOrEmpty(SelectedCandidateClassFilter)
+                ? OpenVisionLab.OpenVisionLanguageService.T("WpfCandidate.Filter.AllClasses")
+                : SelectedCandidateClassFilter;
 
         public ICommand ConfirmSelectedCommand
         {
@@ -520,6 +522,12 @@ namespace MvcVisionSystem
         {
             get => candidateCountSummaryText;
             private set => SetProperty(ref candidateCountSummaryText, value ?? string.Empty);
+        }
+
+        public string VisibleConfirmationText
+        {
+            get => visibleConfirmationText;
+            private set => SetProperty(ref visibleConfirmationText, value);
         }
 
         public Visibility CandidateInteractionVisibility
@@ -932,29 +940,34 @@ namespace MvcVisionSystem
                 .Select(name => name.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+                .Prepend(string.Empty)
                 .ToList();
+            string next = filters.FirstOrDefault(item => string.Equals(item, preferredFilter, StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
+            bool rebuildOptions = !CandidateClassFilters.SequenceEqual(filters, StringComparer.Ordinal);
             isRefreshingCandidateClassFilters = true;
             try
             {
-                CandidateClassFilters.Clear();
-                CandidateClassFilters.Add("모든 클래스");
-                foreach (string name in filters)
+                if (rebuildOptions)
                 {
-                    CandidateClassFilters.Add(name);
+                    // Keep shared items in the collection so Selector retains its selection.
+                    for (int index = 0; index < filters.Count; index++)
+                    {
+                        int previousIndex = CandidateClassFilters.IndexOf(filters[index]);
+                        if (previousIndex < 0) CandidateClassFilters.Insert(index, filters[index]);
+                        else if (previousIndex != index) CandidateClassFilters.Move(previousIndex, index);
+                    }
+
+                    while (CandidateClassFilters.Count > filters.Count)
+                        CandidateClassFilters.RemoveAt(CandidateClassFilters.Count - 1);
                 }
 
-                string next = !string.IsNullOrWhiteSpace(preferredFilter)
-                    && CandidateClassFilters.Any(item => string.Equals(item, preferredFilter, StringComparison.OrdinalIgnoreCase))
-                        ? CandidateClassFilters.First(item => string.Equals(item, preferredFilter, StringComparison.OrdinalIgnoreCase))
-                        : "모든 클래스";
-                SelectedCandidateClassFilter = next;
+                SetProperty(ref selectedCandidateClassFilter, next, nameof(SelectedCandidateClassFilter));
             }
             finally
             {
                 isRefreshingCandidateClassFilters = false;
             }
 
-            OnPropertyChanged(nameof(CandidateClassFilters));
             OnPropertyChanged(nameof(CandidateClassFilterSummaryText));
         }
 
@@ -1082,7 +1095,6 @@ namespace MvcVisionSystem
             int pendingCandidateCount = totalCandidateCount < 0
                 ? visibleCandidateCount
                 : Math.Max(totalCandidateCount, visibleCandidateCount);
-            CandidateCountSummaryText = FormatCandidateCount(visibleCandidateCount);
             UpdateCandidateAvailabilityPresentation(visibleCandidateCount, pendingCandidateCount);
             SelectedCandidate = Candidates.FirstOrDefault(item => item.IsEnabled && ReferenceEquals(item.Payload, preferredPayload))
                 ?? Candidates.FirstOrDefault(item => item.IsEnabled);
@@ -1096,7 +1108,8 @@ namespace MvcVisionSystem
             bool skipSelectedEnabled,
             string confirmSelectedHint,
             string confirmAllHint,
-            string skipSelectedHint)
+            string skipSelectedHint,
+            int? visibleConfirmableCount = null)
         {
             IsConfirmSelectedEnabled = confirmSelectedEnabled;
             IsConfirmAllEnabled = confirmAllEnabled;
@@ -1104,6 +1117,9 @@ namespace MvcVisionSystem
             ConfirmSelectedToolTip = confirmSelectedHint;
             ConfirmAllToolTip = confirmAllHint;
             SkipSelectedToolTip = skipSelectedHint;
+            VisibleConfirmationText = visibleConfirmableCount is int count
+                ? string.Format(CultureInfo.CurrentCulture, OpenVisionLab.OpenVisionLanguageService.T("WpfCandidate.Filter.ConfirmCount"), count)
+                : OpenVisionLab.OpenVisionLanguageService.T("WpfCandidate.ConfirmVisible.Save");
         }
 
         public void SetNavigationState(bool previousEnabled, bool nextEnabled, bool focusEnabled)
@@ -1524,6 +1540,9 @@ namespace MvcVisionSystem
 
         public void UpdateCandidateAvailabilityPresentation(int visibleCandidateCount, int pendingCandidateCount, bool inspectionOnly = false, bool hasInferenceResult = false)
         {
+            CandidateCountSummaryText = !inspectionOnly && pendingCandidateCount > visibleCandidateCount
+                ? string.Format(CultureInfo.CurrentCulture, OpenVisionLab.OpenVisionLanguageService.T("WpfCandidate.Filter.Count"), visibleCandidateCount, pendingCandidateCount)
+                : FormatCandidateCount(visibleCandidateCount);
             CandidateInteractionVisibility = pendingCandidateCount > 0
                 ? Visibility.Visible
                 : Visibility.Collapsed;
@@ -1548,9 +1567,10 @@ namespace MvcVisionSystem
 
             if (pendingCandidateCount > 0)
             {
-                PanelModeTitleText = OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.WpfCandidateReviewPanelViewModel.BelowThreshold");
+                bool hasClassFilter = !string.IsNullOrEmpty(SelectedCandidateClassFilter);
+                PanelModeTitleText = OpenVisionLab.OpenVisionLanguageService.T(hasClassFilter ? "WpfCandidate.List.FilteredEmpty.Title" : "WpfLabeling.WpfCandidateReviewPanelViewModel.BelowThreshold");
                 PanelModeBadgeText = OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.WpfCandidateReviewPanelViewModel.CheckSuggestions");
-                PanelModeScopeText = OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.WpfCandidateReviewPanelViewModel.LowerThreshold");
+                PanelModeScopeText = OpenVisionLab.OpenVisionLanguageService.T(hasClassFilter ? "WpfCandidate.Filter.Empty" : "WpfLabeling.WpfCandidateReviewPanelViewModel.LowerThreshold");
                 return;
             }
 

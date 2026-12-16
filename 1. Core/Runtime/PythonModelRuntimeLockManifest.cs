@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MvcVisionSystem._1._Core
 {
@@ -18,6 +19,27 @@ namespace MvcVisionSystem._1._Core
         public List<PythonModelRuntimeLockPackage> Packages { get; set; } = new List<PythonModelRuntimeLockPackage>();
         public PythonModelRuntimeLockArtifact Weights { get; set; }
         public PythonModelRuntimeLockArtifact Worker { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<PythonModelRuntimeLockArtifact> Dataset { get; set; }
+    }
+
+    // These are supplied review records, not an independent license or signature verification.
+    public sealed class PythonModelRuntimeUsageReview
+    {
+        public string Origin { get; set; }
+        public string ApprovedSha256 { get; set; }
+        public string ApprovalReference { get; set; }
+        public string[] ApprovedUses { get; set; }
+        public string Restrictions { get; set; }
+    }
+
+    internal enum RuntimeLockOperation
+    {
+        WorkerStart,
+        Inference,
+        Smoke,
+        Training
     }
 
     public sealed class PythonModelRuntimeLockPython
@@ -25,6 +47,9 @@ namespace MvcVisionSystem._1._Core
         public string Version { get; set; } = string.Empty;
         public string Architecture { get; set; } = string.Empty;
         public string Sha256 { get; set; } = string.Empty;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public PythonModelRuntimeUsageReview Rights { get; set; }
     }
 
     public sealed class PythonModelRuntimeLockCuda
@@ -40,12 +65,18 @@ namespace MvcVisionSystem._1._Core
         public string Version { get; set; } = string.Empty;
         public string WheelFile { get; set; } = string.Empty;
         public string WheelSha256 { get; set; } = string.Empty;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public PythonModelRuntimeUsageReview Rights { get; set; }
     }
 
     public sealed class PythonModelRuntimeLockArtifact
     {
         public string Path { get; set; } = string.Empty;
         public string Sha256 { get; set; } = string.Empty;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public PythonModelRuntimeUsageReview Rights { get; set; }
     }
 
     public sealed class PythonModelRuntimeLockPreflightResult
@@ -77,6 +108,8 @@ namespace MvcVisionSystem._1._Core
 
         public bool IsConfigured { get; }
         public bool IsValid { get; }
+        public bool CanDeploy { get; internal init; }
+        internal PythonModelRuntimeLockArtifact ReviewedInput { get; init; }
         public string ManifestPath { get; }
         public string ProfileId { get; }
         public string Engine { get; }
@@ -92,6 +125,7 @@ namespace MvcVisionSystem._1._Core
         public const string ManifestPathEnvironmentVariable = "OPENVISIONLAB_RUNTIME_LOCK_MANIFEST";
         public const string DefaultManifestFileName = "openvisionlab-runtime-lock.json";
         public const int SupportedSchemaVersion = 1;
+        public const int ReviewedSchemaVersion = 2;
 
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
@@ -101,6 +135,10 @@ namespace MvcVisionSystem._1._Core
         };
 
         public static PythonModelRuntimeLockPreflightResult ValidateIfConfigured(PythonModelSettings settings)
+            => ValidateIfConfigured(settings, RuntimeLockOperation.WorkerStart);
+
+        internal static PythonModelRuntimeLockPreflightResult ValidateIfConfigured(
+            PythonModelSettings settings, RuntimeLockOperation operation, Func<string> inputPath = null)
         {
             string manifestPath = ResolveManifestPath(settings);
             if (string.IsNullOrWhiteSpace(manifestPath))
@@ -115,7 +153,7 @@ namespace MvcVisionSystem._1._Core
                     warnings: Array.Empty<string>());
             }
 
-            return Validate(settings, manifestPath);
+            return Validate(settings, manifestPath, operation, inputPath);
         }
 
         public static string ResolveManifestPath(PythonModelSettings settings)
@@ -137,6 +175,10 @@ namespace MvcVisionSystem._1._Core
         }
 
         public static PythonModelRuntimeLockPreflightResult Validate(PythonModelSettings settings, string manifestPath)
+            => Validate(settings, manifestPath, RuntimeLockOperation.WorkerStart, null);
+
+        private static PythonModelRuntimeLockPreflightResult Validate(
+            PythonModelSettings settings, string manifestPath, RuntimeLockOperation operation, Func<string> inputPath)
         {
             string normalizedManifestPath = GetFullPathOrOriginal(manifestPath?.Trim() ?? string.Empty);
             if (string.IsNullOrWhiteSpace(normalizedManifestPath))
@@ -151,6 +193,12 @@ namespace MvcVisionSystem._1._Core
             var errors = new List<string>();
             var warnings = new List<string>();
             PythonModelRuntimeLockManifest manifest = null;
+            if (!IsLocalPath(normalizedManifestPath))
+            {
+                errors.Add("Runtime lock manifest must be a local file.");
+                return CreateResult(normalizedManifestPath, manifest, errors, warnings);
+            }
+
             if (!File.Exists(normalizedManifestPath))
             {
                 errors.Add($"Runtime lock manifest is missing: {normalizedManifestPath}");
@@ -159,11 +207,14 @@ namespace MvcVisionSystem._1._Core
 
             try
             {
-                manifest = JsonSerializer.Deserialize<PythonModelRuntimeLockManifest>(
-                    File.ReadAllText(normalizedManifestPath),
-                    JsonOptions);
+                using FileStream stream = File.OpenRead(normalizedManifestPath);
+                if (stream.Length > 4 * 1024 * 1024) throw new JsonException("Runtime lock manifest exceeds 4 MiB.");
+                using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false, true));
+                using JsonDocument document = JsonDocument.Parse(reader.ReadToEnd());
+                RejectDuplicateFields(document.RootElement);
+                manifest = document.RootElement.Deserialize<PythonModelRuntimeLockManifest>(JsonOptions);
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or System.Text.DecoderFallbackException)
             {
                 errors.Add($"Runtime lock manifest cannot be read: {normalizedManifestPath} ({ex.Message})");
                 return CreateResult(normalizedManifestPath, manifest, errors, warnings);
@@ -175,11 +226,35 @@ namespace MvcVisionSystem._1._Core
                 return CreateResult(normalizedManifestPath, manifest, errors, warnings);
             }
 
-            ValidateManifestIdentity(manifest, settings, errors);
-            ValidatePython(manifest.Python, settings, errors);
-            ValidateCuda(manifest.Cuda, errors);
+            // Schema 1 historically gates the worker builder only.
+            if (manifest.SchemaVersion == SupportedSchemaVersion && operation != RuntimeLockOperation.WorkerStart)
+            {
+                return CreateResult(normalizedManifestPath, manifest, errors, warnings);
+            }
 
             string manifestDirectory = Path.GetDirectoryName(normalizedManifestPath) ?? string.Empty;
+            ValidateManifestIdentity(manifest, settings, errors);
+            bool canDeploy = false;
+            if (manifest.SchemaVersion == ReviewedSchemaVersion)
+            {
+                if (!string.IsNullOrWhiteSpace(settings?.PythonExecutablePath) && !IsLocalPath(settings.PythonExecutablePath))
+                {
+                    errors.Add("Runtime lock Python executable must be a local file.");
+                }
+
+                canDeploy = ValidateReviews(manifest, manifestDirectory, operation, inputPath?.Invoke(), errors, out var reviewedInput);
+                if (errors.Count != 0) return CreateResult(normalizedManifestPath, manifest, errors, warnings);
+                if (operation == RuntimeLockOperation.Inference)
+                {
+                    // An already connected worker may skip startup. The local file hashes cannot attest to a remote process's memory.
+                    ValidateArtifact(manifest.Worker, "worker", manifestDirectory, settings?.ClientScriptPath, errors);
+                    ValidateArtifact(manifest.Weights, "weights", manifestDirectory, settings?.WeightsPath, errors);
+                    return CreateResult(normalizedManifestPath, manifest, errors, warnings, reviewedInput: reviewedInput);
+                }
+            }
+
+            ValidatePython(manifest.Python, settings, errors);
+            ValidateCuda(manifest.Cuda, errors);
             Dictionary<string, string> installedPackages = ResolveInstalledPackageVersions(settings, errors);
             ValidatePackages(manifest, installedPackages, manifestDirectory, errors);
             ValidateArtifact(
@@ -195,17 +270,131 @@ namespace MvcVisionSystem._1._Core
                 settings?.ClientScriptPath,
                 errors);
 
-            return CreateResult(normalizedManifestPath, manifest, errors, warnings);
+            return CreateResult(normalizedManifestPath, manifest, errors, warnings, canDeploy);
         }
+
+        private static void RejectDuplicateFields(JsonElement element)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+            {
+                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    if (!keys.Add(property.Name)) throw new JsonException("Duplicate runtime lock field.");
+                    RejectDuplicateFields(property.Value);
+                }
+            }
+            else if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in element.EnumerateArray()) RejectDuplicateFields(item);
+            }
+        }
+
+        private static bool ValidateReviews(
+            PythonModelRuntimeLockManifest manifest,
+            string directory,
+            RuntimeLockOperation operation,
+            string inputPath,
+            List<string> errors,
+            out PythonModelRuntimeLockArtifact reviewedInput)
+        {
+            reviewedInput = null;
+            if (operation == RuntimeLockOperation.Training)
+            {
+                errors.Add("Runtime lock v2 covers local inference only. Training data and seed weights have no approval.");
+                return false;
+            }
+
+            if ((operation is RuntimeLockOperation.Inference or RuntimeLockOperation.Smoke)
+                && (!IsLocalPath(inputPath) || !Path.IsPathFullyQualified(inputPath)))
+            {
+                errors.Add("Runtime lock requires an absolute local input path for inference.");
+                return false;
+            }
+
+            bool canDeploy = operation == RuntimeLockOperation.WorkerStart;
+            void Check(string role, string sha256, PythonModelRuntimeUsageReview review)
+            {
+                if (review == null || !IsKnown(review.Origin) || !IsKnown(review.ApprovalReference) || !IsKnown(review.Restrictions)
+                    || !IsSha256(sha256) || !string.Equals(review.ApprovedSha256, sha256, StringComparison.OrdinalIgnoreCase)
+                    || review.ApprovedUses == null || !review.ApprovedUses.Contains("local-inference")
+                    || review.ApprovedUses.Any(use => use is not ("local-inference" or "deployment")))
+                {
+                    errors.Add($"Runtime lock {role} has missing or inconsistent local-inference approval.");
+                    canDeploy = false;
+                    return;
+                }
+
+                canDeploy &= review.ApprovedUses.Contains("deployment");
+            }
+
+            Check("worker", manifest.Worker?.Sha256, manifest.Worker?.Rights);
+            Check("weights", manifest.Weights?.Sha256, manifest.Weights?.Rights);
+            Check("python", manifest.Python?.Sha256, manifest.Python?.Rights);
+            if (!IsLocalPath(manifest.Worker?.Path) || !IsLocalPath(manifest.Weights?.Path))
+            {
+                errors.Add("Runtime lock worker and weights require local files.");
+            }
+
+            if (manifest.Packages is not { Count: > 0 }) errors.Add("Runtime lock dependency reviews are missing.");
+            foreach (PythonModelRuntimeLockPackage package in manifest.Packages ?? new())
+            {
+                Check($"wheel {package?.Name}", package?.WheelSha256, package?.Rights);
+                if (!IsLocalPath(package?.WheelFile)) errors.Add($"Runtime lock wheel {package?.Name} must be a local file.");
+            }
+
+            if (manifest.Dataset is not { Count: > 0 })
+            {
+                errors.Add("Runtime lock dataset reviews are missing.");
+                return false;
+            }
+
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (PythonModelRuntimeLockArtifact file in manifest.Dataset)
+            {
+                Check("dataset", file?.Sha256, file?.Rights);
+                if (!IsLocalPath(file?.Path))
+                {
+                    errors.Add("Runtime lock dataset requires a local file.");
+                    continue;
+                }
+
+                string path = ResolveArtifactPath(directory, file.Path);
+                if (!paths.Add(path)) errors.Add("Runtime lock dataset file is declared more than once.");
+                bool matches = !string.IsNullOrWhiteSpace(inputPath) && PathsEqual(path, inputPath);
+                if (matches) reviewedInput = new PythonModelRuntimeLockArtifact { Path = inputPath, Sha256 = file.Sha256 };
+                // Worker startup verifies the complete declared set. A running worker needs only this input.
+                if (errors.Count == 0 && (operation == RuntimeLockOperation.WorkerStart || matches))
+                {
+                    ValidateFileHash(path, file.Sha256, "dataset", errors);
+                }
+            }
+
+            if (operation != RuntimeLockOperation.WorkerStart && reviewedInput == null)
+            {
+                errors.Add("Runtime lock dataset does not approve this input path.");
+            }
+
+            return canDeploy;
+        }
+
+        private static bool IsKnown(string value)
+            => !string.IsNullOrWhiteSpace(value) && !string.Equals(value.Trim(), "unknown", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsLocalPath(string path)
+            => !string.IsNullOrWhiteSpace(path) && !path.Contains('\0') && !path.Contains("://", StringComparison.Ordinal)
+                && !path.Trim().StartsWith(@"\\", StringComparison.Ordinal)
+                && !path.Trim().StartsWith("//", StringComparison.Ordinal)
+                && (!Uri.TryCreate(path.Trim(), UriKind.Absolute, out Uri uri) || uri.IsFile && !uri.IsUnc);
 
         private static void ValidateManifestIdentity(
             PythonModelRuntimeLockManifest manifest,
             PythonModelSettings settings,
             List<string> errors)
         {
-            if (manifest.SchemaVersion != SupportedSchemaVersion)
+            if (manifest.SchemaVersion is not (SupportedSchemaVersion or ReviewedSchemaVersion))
             {
-                errors.Add($"Runtime lock schemaVersion must be {SupportedSchemaVersion}: {manifest.SchemaVersion}");
+                errors.Add($"Unsupported runtime lock schemaVersion: {manifest.SchemaVersion}");
             }
 
             if (string.IsNullOrWhiteSpace(manifest.ProfileId))
@@ -502,7 +691,9 @@ namespace MvcVisionSystem._1._Core
             string manifestPath,
             PythonModelRuntimeLockManifest manifest,
             IReadOnlyList<string> errors,
-            IReadOnlyList<string> warnings)
+            IReadOnlyList<string> warnings,
+            bool canDeploy = false,
+            PythonModelRuntimeLockArtifact reviewedInput = null)
         {
             return new PythonModelRuntimeLockPreflightResult(
                 isConfigured: true,
@@ -511,7 +702,11 @@ namespace MvcVisionSystem._1._Core
                 manifest?.ProfileId,
                 manifest?.Engine,
                 errors,
-                warnings);
+                warnings)
+            {
+                CanDeploy = canDeploy && errors.Count == 0,
+                ReviewedInput = errors.Count == 0 ? reviewedInput : null
+            };
         }
 
         private static bool TryResolveSitePackagesPath(string pythonExecutablePath, out string sitePackagesPath)

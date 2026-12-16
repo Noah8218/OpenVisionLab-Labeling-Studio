@@ -26,24 +26,47 @@ namespace MvcVisionSystem
                 return;
             }
 
-            string manifestPath = GetManifestPath(recipeName);
-            string recipeDirectory = Path.GetDirectoryName(manifestPath);
-            Directory.CreateDirectory(recipeDirectory);
-            RecipeDatasetVersionSnapshot stored = RecipeDatasetVersionService.RecordSnapshot(
-                recipeDirectory,
-                snapshot ?? RecipeDatasetVersionService.CreateSnapshot(data));
-            AnnotationFilePersistence.WriteAtomically(manifestPath,
-                temporaryPath => File.WriteAllText(temporaryPath, JsonConvert.SerializeObject(Build(data, recipeName, stored), Formatting.Indented)));
+            string recipeDirectory = string.IsNullOrEmpty(recipeName)
+                ? ProjectRecipeService.GetRecipeRootDirectory()
+                : IndustrialLabelBookService.GetRecipeDirectory(recipeName);
+            string manifestPath = Path.Combine(recipeDirectory, FileName);
+            AnnotationFilePersistence.ExecuteTransaction(() =>
+            {
+                IndustrialLabelBookRevision labelBook = string.IsNullOrEmpty(recipeName)
+                    ? null
+                    : IndustrialLabelBookService.CaptureCurrent(recipeDirectory, data);
+                RecipeDatasetVersionSnapshot current = snapshot ?? RecipeDatasetVersionService.CreateSnapshot(data);
+                LabelingDatasetManifest manifest = Build(data, recipeName, current, labelBook);
+                RecipeDatasetVersionService.RecordSnapshot(recipeDirectory, current);
+                if (labelBook != null)
+                {
+                    IndustrialLabelBookService.Pin(recipeDirectory, labelBook);
+                }
+
+                AnnotationFilePersistence.WriteAtomically(manifestPath,
+                    temporaryPath => File.WriteAllText(temporaryPath, JsonConvert.SerializeObject(manifest, Formatting.Indented)));
+            });
         }
 
         public static LabelingDatasetManifest Build(LabelingProjectData data, string recipeName)
-            => Build(data, recipeName, RecipeDatasetVersionService.CreateSnapshot(data));
+        {
+            IndustrialLabelBookRevision labelBook = string.IsNullOrWhiteSpace(recipeName)
+                ? null
+                : IndustrialLabelBookService.CaptureCurrent(IndustrialLabelBookService.GetRecipeDirectory(recipeName), data);
+            return Build(data, recipeName, RecipeDatasetVersionService.CreateSnapshot(data), labelBook);
+        }
 
         private static LabelingDatasetManifest Build(
             LabelingProjectData data,
             string recipeName,
-            RecipeDatasetVersionSnapshot datasetVersion)
+            RecipeDatasetVersionSnapshot datasetVersion,
+            IndustrialLabelBookRevision labelBook)
         {
+            if (labelBook != null && labelBook.ClassContractSha256 != datasetVersion.ClassContractSha256)
+            {
+                throw new IOException("The industrial label book class contract does not match the dataset version.");
+            }
+
             data ??= new LabelingProjectData();
             LabelingProjectSettings settings = data.ProjectSettings ?? new LabelingProjectSettings();
             settings.EnsureDefaults();
@@ -68,6 +91,11 @@ namespace MvcVisionSystem
                     .Where(name => !string.IsNullOrWhiteSpace(name))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList() ?? new List<string>(),
+                LabelBook = labelBook == null ? null : new LabelingDatasetManifestLabelBook
+                {
+                    RevisionSha256 = labelBook.RevisionSha256,
+                    ClassContractSha256 = labelBook.ClassContractSha256
+                },
                 Training = new LabelingDatasetManifestTraining
                 {
                     ValidationPercent = settings.YoloDataset?.ValidationPercent ?? 0,

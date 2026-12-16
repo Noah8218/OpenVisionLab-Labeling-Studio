@@ -6,6 +6,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace MvcVisionSystem.Yolo
 {
@@ -623,7 +624,9 @@ namespace MvcVisionSystem.Yolo
                     encodedByExtension[extension] = encodedSources;
                 }
 
-                if (encodedSources.Any(encodedSource => FileMatchesBytes(storedImagePath, encodedSource)))
+                if (encodedSources.Any(encodedSource => FileMatchesBytes(storedImagePath, encodedSource))
+                    || (extension == ".png" && NormalizeImageExtension(Path.GetExtension(sourceImagePath)) == ".png"
+                        && sourceFileBytes != null && MatchesTemplatePngEncoding(storedImagePath, sourceFileBytes, encodedSources[0])))
                 {
                     continue;
                 }
@@ -634,6 +637,32 @@ namespace MvcVisionSystem.Yolo
                 throw new YoloImageIdentityCollisionException(
                     $"Image name collision for '{fileStem}': stored dataset image '{storedImagePath}' "
                     + $"does not match '{sourceDescription}'. Rename one source image before saving; existing annotations were not changed.");
+            }
+        }
+
+        private static bool MatchesTemplatePngEncoding(string storedImagePath, byte[] sourceFileBytes, byte[] workspaceEncoding)
+        {
+            try
+            {
+                // Template matching loads its bitmap directly. Reproduce that saved encoding from the source snapshot.
+                using var templateStream = new MemoryStream(sourceFileBytes, writable: false);
+                using var templateImage = new Bitmap(templateStream);
+                if (templateImage.RawFormat.Guid != ImageFormat.Png.Guid
+                    || !FileMatchesBytes(storedImagePath, EncodeImage(templateImage, storedImagePath)))
+                {
+                    return false;
+                }
+
+                // The very same snapshot must also reproduce the active WPF workspace bitmap.
+                using var workspaceStream = new MemoryStream(sourceFileBytes, writable: false);
+                using Image decoded = Image.FromStream(workspaceStream);
+                using var loaded = new Bitmap(decoded);
+                using Bitmap workspace = loaded.Clone(new Rectangle(Point.Empty, loaded.Size), PixelFormat.Format24bppRgb);
+                return EncodeImage(workspace, storedImagePath).AsSpan().SequenceEqual(workspaceEncoding);
+            }
+            catch (Exception ex) when (ex is ArgumentException or ExternalException)
+            {
+                return false;
             }
         }
 
@@ -771,7 +800,7 @@ namespace MvcVisionSystem.Yolo
             }
         }
 
-        private static IEnumerable<string> EnumerateImageFilesForStem(string imageDirectory, string fileStem)
+        internal static IEnumerable<string> EnumerateImageFilesForStem(string imageDirectory, string fileStem)
         {
             if (string.IsNullOrWhiteSpace(imageDirectory) || string.IsNullOrWhiteSpace(fileStem) || !Directory.Exists(imageDirectory))
             {

@@ -2,6 +2,7 @@ using MvcVisionSystem.Yolo;
 using OpenVisionLab;
 using OpenVisionLab.Mvvm;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
@@ -31,13 +32,15 @@ namespace MvcVisionSystem
             string countText = warning.Substring(marker + affectedPrefix.Length, warning.Length - marker - affectedPrefix.Length - 2);
             if (!int.TryParse(countText, NumberStyles.None, CultureInfo.InvariantCulture, out int count)) return LocalizationTextRuntimeService.Translate(warning);
             string detail = warning.Substring(0, marker);
-            string translatedDetail = detail switch
+            string field = detail switch
             {
-                "ObjectMetadataTags: Lost - 현재 외부 exporter는 객체 tag를 기록하지 않습니다." => "ObjectMetadataTags: Lost - " + Translate("WpfDatasetInterchange.Loss.ObjectTags"),
-                "ObjectMetadataGroups: Lost - 현재 외부 exporter는 객체 group id를 기록하지 않습니다." => "ObjectMetadataGroups: Lost - " + Translate("WpfDatasetInterchange.Loss.ObjectGroups"),
-                "ObjectMetadataOcclusion: Lost - 현재 외부 exporter는 객체 occlusion 상태를 기록하지 않습니다." => "ObjectMetadataOcclusion: Lost - " + Translate("WpfDatasetInterchange.Loss.ObjectOcclusion"),
-                _ => LocalizationTextRuntimeService.Translate(detail)
+                "ObjectMetadataTags: Lost - 현재 외부 exporter는 객체 tag를 기록하지 않습니다." => "Tag",
+                "ObjectMetadataGroups: Lost - 현재 외부 exporter는 객체 group id를 기록하지 않습니다." => "Group",
+                "ObjectMetadataOcclusion: Lost - 현재 외부 exporter는 객체 occlusion 상태를 기록하지 않습니다." => "Occluded",
+                _ => null
             };
+            if (field != null) return Format("WpfDatasetInterchange.LossTarget.Summary", Translate("WpfDatasetInterchange.LossTarget." + field), count);
+            string translatedDetail = LocalizationTextRuntimeService.Translate(detail);
             return Format("WpfDatasetInterchange.LossWarning.AffectedCount", translatedDetail, count);
         }
     }
@@ -139,6 +142,48 @@ namespace MvcVisionSystem
                 : "WpfDatasetInterchange.IssueSeverity.Warning");
     }
 
+    public sealed class DatasetInterchangeLossTargetItem
+    {
+        internal DatasetInterchangeLossTargetItem(DatasetInterchangeLossTarget target)
+        {
+            Target = target;
+        }
+
+        internal DatasetInterchangeLossTarget Target { get; }
+
+        internal bool CanOpen => !string.IsNullOrWhiteSpace(Target.ImageName)
+            && !string.IsNullOrWhiteSpace(Target.MetadataPath)
+            && Target.Kind is "Box" or "Segment";
+
+        public string UnavailableReason => CanOpen ? string.Empty : Translate("Unavailable");
+
+        public override string ToString() => DisplayText;
+
+        public string DisplayText
+        {
+            get
+            {
+                var parts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(Target.ImageName)) parts.Add(Target.ImageName);
+                if (!string.IsNullOrWhiteSpace(Target.ClassName)) parts.Add(Target.ClassName);
+                if (Target.Kind == "Box")
+                {
+                    parts.Add(FormattableString.Invariant($"({Target.X}, {Target.Y}) {Target.Width}×{Target.Height}"));
+                    if (Target.Occurrence > 0) parts.Add(DatasetInterchangeTextFormatter.Format("WpfDatasetInterchange.LossTarget.Duplicate", (long)Target.Occurrence + 1));
+                }
+                if (Target.Kind == "Segment") parts.Add(Target.ObjectId);
+                if (Target.HasTags) parts.Add(Translate("Tag"));
+                if (Target.HasGroup) parts.Add(Translate("Group"));
+                if (Target.IsOccluded) parts.Add(Translate("Occluded"));
+                if (!CanOpen) parts.Add(UnavailableReason);
+                return string.Join(" \u00B7 ", parts);
+            }
+        }
+
+        private static string Translate(string key)
+            => DatasetInterchangeTextFormatter.Translate("WpfDatasetInterchange.LossTarget." + key);
+    }
+
     public sealed class WpfDatasetInterchangeViewModel : WpfObservableViewModel, IDisposable
     {
         private readonly DatasetInterchangePreflightService preflightService;
@@ -165,6 +210,9 @@ namespace MvcVisionSystem
         private bool requiresLossWarningConfirmation;
         private string lossManifestText = string.Empty;
         private DatasetInterchangePreflightReport lastDryRunReport;
+        private IReadOnlyList<DatasetInterchangeLossTargetItem> lossTargets = Array.Empty<DatasetInterchangeLossTargetItem>();
+        private DatasetInterchangeLossTargetItem selectedLossTarget;
+        private Func<DatasetInterchangeLossTarget, bool> openLossTarget;
         private Func<WpfDatasetInterchangeOption, string, string> pickSource =
             (_, current) => current;
         private Func<WpfDatasetInterchangeOption, string, string> pickTarget =
@@ -193,6 +241,7 @@ namespace MvcVisionSystem
             DryRunCommand = new RelayCommand(RunDryRun, () => !IsBusy);
             ToggleDetailsCommand = new RelayCommand(() => IsDetailsExpanded = !IsDetailsExpanded);
             ApplyCommand = new RelayCommand(Apply, () => CanApply && !IsBusy);
+            OpenLossTargetCommand = new RelayCommand(OpenLossTarget, CanOpenLossTarget);
             Refresh(data, recipeName);
         }
 
@@ -415,6 +464,20 @@ namespace MvcVisionSystem
             private set => SetProperty(ref lossManifestText, value ?? string.Empty);
         }
 
+        public IReadOnlyList<DatasetInterchangeLossTargetItem> LossTargets => lossTargets;
+
+        public bool HasLossTargets => LossTargets.Count > 0;
+
+        public DatasetInterchangeLossTargetItem SelectedLossTarget
+        {
+            get => selectedLossTarget;
+            set
+            {
+                if (value != null && !LossTargets.Contains(value)) return;
+                if (SetProperty(ref selectedLossTarget, value)) CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
         public ICommand BrowseSourceCommand { get; }
 
         public ICommand BrowseTargetCommand { get; }
@@ -425,6 +488,8 @@ namespace MvcVisionSystem
 
         public ICommand ApplyCommand { get; }
 
+        public ICommand OpenLossTargetCommand { get; }
+
         public void ConfigurePickers(
             Func<WpfDatasetInterchangeOption, string, string> sourcePicker,
             Func<WpfDatasetInterchangeOption, string, string> targetPicker,
@@ -433,6 +498,17 @@ namespace MvcVisionSystem
             pickSource = sourcePicker ?? ((_, current) => current);
             pickTarget = targetPicker ?? ((_, current) => current);
             pickImageRoot = imageRootPicker ?? (current => current);
+        }
+
+        internal bool IsCurrentDataset(LabelingProjectData current, string currentRecipe)
+            => ReferenceEquals(data, current) && string.Equals(recipeName, currentRecipe ?? string.Empty, StringComparison.Ordinal)
+                && string.Equals(SourcePath, current?.OutputRootPath, StringComparison.OrdinalIgnoreCase);
+
+        internal void ConfigureLossNavigation(Func<DatasetInterchangeLossTarget, bool> open)
+        {
+            if (disposed) return;
+            openLossTarget = open;
+            CommandManager.InvalidateRequerySuggested();
         }
 
         public void Dispose()
@@ -451,6 +527,8 @@ namespace MvcVisionSystem
 
             Operations.Clear();
             Findings.Clear();
+            openLossTarget = null;
+            SetLossTargets(Array.Empty<DatasetInterchangeLossTargetItem>());
         }
 
         public void Refresh(LabelingProjectData sourceData, string currentRecipeName = null)
@@ -528,6 +606,10 @@ namespace MvcVisionSystem
         private void RunDryRun()
         {
             if (IsBusy) return;
+            lastDryRunReport = null;
+            SetLossTargets(Array.Empty<DatasetInterchangeLossTargetItem>());
+            ConfirmLossyExport = false;
+            CanApply = false;
             IsDetailsExpanded = true;
             BeginBusy("WpfDatasetInterchange.Status.Checking");
             try
@@ -541,6 +623,8 @@ namespace MvcVisionSystem
                     : Format("WpfDatasetInterchange.LossWarning.Manifest", report.LossManifestPath);
                 ApplyReport(report);
                 CanApply = CanApplyFromLastDryRun();
+                if (IsLossExportReport(report) && IsValidDryRun(report) && report.LossTargets.Count > 0)
+                    SetLossTargets(Array.AsReadOnly(report.LossTargets.Select(target => new DatasetInterchangeLossTargetItem(target)).ToArray()));
             }
             finally
             {
@@ -557,20 +641,62 @@ namespace MvcVisionSystem
                 return;
             }
 
+            DatasetInterchangeRequest request = BuildRequest();
+            DatasetInterchangePreflightReport reviewedExport = IsExport ? lastDryRunReport : null;
+            lastDryRunReport = null;
+            SetLossTargets(Array.Empty<DatasetInterchangeLossTargetItem>());
+            ConfirmLossyExport = false;
+            CanApply = false;
             BeginBusy("WpfDatasetInterchange.Status.Applying");
             try
             {
-                DatasetInterchangePreflightReport report = preflightService.Apply(BuildRequest());
+                DatasetInterchangePreflightReport report = preflightService.Apply(request, reviewedExport);
                 ApplyReport(report);
-                lastDryRunReport = null;
                 RequiresLossWarningConfirmation = false;
                 LossManifestText = string.Empty;
-                CanApply = false;
+                if (report.ReviewedLossManifestChanged)
+                {
+                    IsDetailsExpanded = true;
+                    StatusText = T("WpfDatasetInterchange.Status.Waiting");
+                    StatusDetailText = T("WpfDatasetInterchange.Status.LossChanged");
+                }
                 if (report.WasApplied && IsImport) Applied?.Invoke();
             }
             finally
             {
                 IsBusy = false;
+            }
+        }
+
+        private bool CanOpenLossTarget() => !disposed && !IsBusy && IsExport && openLossTarget != null
+            && SelectedLossTarget?.CanOpen == true && IsValidDryRun(lastDryRunReport)
+            && string.Equals(lastDryRunSignature, BuildRequestSignature(), StringComparison.Ordinal);
+
+        private void OpenLossTarget()
+        {
+            if (!CanOpenLossTarget()) return;
+
+            DatasetInterchangeRequest request = BuildRequest();
+            DatasetInterchangePreflightReport report = lastDryRunReport;
+            DatasetInterchangeLossTarget target = SelectedLossTarget.Target;
+            Func<DatasetInterchangeLossTarget, bool> open = openLossTarget;
+            string signature = lastDryRunSignature;
+            IsBusy = true;
+            try
+            {
+                InvalidateDryRun();
+                bool opened = !disposed && ReferenceEquals(request.Data, data)
+                    && string.Equals(signature, BuildRequestSignature(), StringComparison.Ordinal)
+                    && preflightService.IsSourceCurrent(report, request, target) && open(target);
+                if (!disposed && !opened) StatusDetailText = T("WpfDatasetInterchange.LossTarget.CannotOpen");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                if (!disposed) StatusDetailText = T("WpfDatasetInterchange.LossTarget.CannotOpen");
+            }
+            finally
+            {
+                if (!disposed) IsBusy = false;
             }
         }
 
@@ -639,6 +765,7 @@ namespace MvcVisionSystem
         {
             lastDryRunSignature = string.Empty;
             lastDryRunReport = null;
+            SetLossTargets(Array.Empty<DatasetInterchangeLossTargetItem>());
             if (confirmLossyExport)
             {
                 confirmLossyExport = false;
@@ -654,6 +781,13 @@ namespace MvcVisionSystem
             MetricText = T("WpfDatasetInterchange.Metric.Empty");
             SourceIntegrityText = T("WpfDatasetInterchange.Integrity.SourceUnknown");
             TargetIntegrityText = T("WpfDatasetInterchange.Integrity.TargetUnknown");
+        }
+
+        private void SetLossTargets(IReadOnlyList<DatasetInterchangeLossTargetItem> targets)
+        {
+            if (!SetProperty(ref lossTargets, targets, nameof(LossTargets))) return;
+            OnPropertyChanged(nameof(HasLossTargets));
+            SelectedLossTarget = targets.FirstOrDefault();
         }
 
         private void ApplyReport(DatasetInterchangePreflightReport report)
@@ -715,20 +849,16 @@ namespace MvcVisionSystem
 
         private bool CanApplyFromLastDryRun()
         {
-            if (lastDryRunReport == null
-                || !lastDryRunReport.IsDryRun
-                || lastDryRunReport.Issues.Count > 0
-                || !lastDryRunReport.SourceUnchanged
-                || !lastDryRunReport.RequestedTargetUnchanged)
-            {
-                return false;
-            }
+            if (!IsValidDryRun(lastDryRunReport)) return false;
 
             return lastDryRunReport.CanApply
                 || (IsLossExportReport(lastDryRunReport)
                     && lastDryRunReport.RequiresLossConfirmation
                     && ConfirmLossyExport);
         }
+
+        private static bool IsValidDryRun(DatasetInterchangePreflightReport report)
+            => report?.IsDryRun == true && report.Issues.Count == 0 && report.SourceUnchanged && report.RequestedTargetUnchanged;
 
         private static bool IsLossExportReport(DatasetInterchangePreflightReport report)
             => string.Equals(

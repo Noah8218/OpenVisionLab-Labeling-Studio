@@ -4,6 +4,7 @@ using MvcVisionSystem._3._Communication.TCP;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -45,9 +46,34 @@ namespace MvcVisionSystem
             context.AppendLog?.Invoke($"{label} 선택: {selectedPath}");
         }
 
+        internal void RefreshLabelingInspectionModel()
+        {
+            LabelingProjectSettings projectSettings = context.DataProvider()?.ProjectSettings;
+            PythonModelSettings settings = projectSettings?.PythonModel;
+            ModelRegistrySettings registry = projectSettings?.ModelRegistry;
+            string weightsPath = context.HasPendingTrainingWeightsRecipeSaveProvider?.Invoke() == true
+                ? context.PendingTrainingBaselineWeightsPathProvider?.Invoke()
+                : settings?.WeightsPath;
+            ModelCandidate model = ModelRegistryService.FindInspectionModelByPath(registry, weightsPath);
+            string modelName = model != null && !string.IsNullOrWhiteSpace(registry.CurrentInspectionModelId)
+                && string.Equals(model.CandidateId, registry.CurrentInspectionModelId, StringComparison.Ordinal)
+                ? Path.GetFileNameWithoutExtension(weightsPath)
+                : string.Empty;
+
+            if (string.Equals(modelName, "best", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(modelName, "last", StringComparison.OrdinalIgnoreCase))
+            {
+                string profileName = registry.Profiles?.FirstOrDefault(profile => profile?.ProfileId == model.ProfileId)?.DisplayName;
+                if (!string.IsNullOrWhiteSpace(profileName)) modelName = profileName;
+            }
+
+            context.ObjectReviewViewModel?.SetInspectionModelSummary(modelName, settings?.MinimumDetectionConfidence ?? 0F);
+        }
+
         internal void RefreshYoloStatus()
         {
             PythonModelSettings settings = GetPythonModelSettings();
+            RefreshLabelingInspectionModel();
             context.RefreshModelCenterDashboard?.Invoke();
             PythonModelRuntimeState runtimeState = GetPythonModelRuntimeState();
             context.LearningWorkflowViewModelProvider?.Invoke()?.SetTrainingRuntimeEvidence(runtimeState);
@@ -442,6 +468,8 @@ namespace MvcVisionSystem
         internal Func<bool> IsApplicationCloseApproved { get; init; }
         internal Func<bool> PythonClientProcessRunningProvider { get; init; }
         internal Func<bool> HasPendingTrainingWeightsRecipeSaveProvider { get; init; }
+        internal Func<string> PendingTrainingBaselineWeightsPathProvider { get; init; }
+        internal WpfObjectReviewPanelViewModel ObjectReviewViewModel { get; init; }
         internal Action EnsureProjectSettings { get; init; }
         internal Action RefreshModelCenterDashboard { get; init; }
         internal Action<PythonCommunicationStatus> ApplyRuntimeCapabilities { get; init; }

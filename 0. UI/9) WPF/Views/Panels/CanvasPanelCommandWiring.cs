@@ -2,6 +2,7 @@ using MvcVisionSystem.Yolo;
 using OpenVisionLab;
 using OpenVisionLab.Mvvm.Behaviors;
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -47,6 +48,10 @@ namespace MvcVisionSystem
                 context.ExecuteDeleteObjectCommand,
                 context.ExecuteImportPreviousLabelsCommand,
                 context.CanDeleteObject);
+            context.CanvasPanelViewModel.ConfigurePreviousBoxCommands(
+                context.FindPreviousBoxAsync,
+                context.ApplyPreviousBox,
+                context.CancelPreviousBox);
             context.CanvasPanelViewModel.ConfigureAnnotationSaveCommand(
                 context.ExecuteSaveAnnotationsCommand, context.ExecuteSaveAndNextCommand);
             context.CanvasPanelViewModel.ConfigureNoObjectCompletionCommand(
@@ -85,6 +90,8 @@ namespace MvcVisionSystem
                 () => context.ExecuteSelectSmartMaskCandidateVersionCommand(WpfSmartMaskCandidateVersion.Latest),
                 context.ExecuteSetSmartMaskAutoContourMode,
                 context.ExecuteSetSmartMaskPolygonDetailCommand);
+            context.CanvasPanelViewModel.ConfigureSmartMaskHistoryCommand(context.ExecuteNavigateSmartMaskCorrectionCommand,
+                context.ExecuteSelectSmartMaskCorrectionVariant, context.ExecuteSetSmartMaskLocalCorrection);
             context.CanvasPanelViewModel.ConfigureSmartMaskSetupCommand(
                 context.ExecuteOpenSmartMaskSetupCommand);
             context.CanvasPanelViewModel.ConfigureSmartMaskEditCommands(
@@ -137,6 +144,9 @@ namespace MvcVisionSystem
         internal Action ExecuteDeleteObjectCommand { get; init; }
         internal Func<bool> CanDeleteObject { get; init; }
         internal Action ExecuteImportPreviousLabelsCommand { get; init; }
+        internal Func<Task> FindPreviousBoxAsync { get; init; }
+        internal Action ApplyPreviousBox { get; init; }
+        internal Action CancelPreviousBox { get; init; }
         internal Action ExecuteSaveAnnotationsCommand { get; init; }
         internal Action ExecuteSaveAndNextCommand { get; init; }
         internal Action ExecuteCompleteNoObjectAndNextCommand { get; init; }
@@ -162,6 +172,9 @@ namespace MvcVisionSystem
         internal Action ExecuteApplySmartMaskCandidateCommand { get; init; }
         internal Action ExecuteNextSmartMaskInstanceCommand { get; init; }
         internal Action<WpfSmartMaskCandidateVersion> ExecuteSelectSmartMaskCandidateVersionCommand { get; init; }
+        internal Action<int> ExecuteNavigateSmartMaskCorrectionCommand { get; init; }
+        internal Action<bool> ExecuteSelectSmartMaskCorrectionVariant { get; init; }
+        internal Action<bool> ExecuteSetSmartMaskLocalCorrection { get; init; }
         internal Action<bool> ExecuteSetSmartMaskAutoContourMode { get; init; }
         internal Action<WpfSmartMaskPolygonDetail> ExecuteSetSmartMaskPolygonDetailCommand { get; init; }
         internal Action ExecuteUndoSmartMaskCandidateEdit { get; init; }

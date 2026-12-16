@@ -20,6 +20,7 @@ namespace MvcVisionSystem
     {
         private readonly ImageQueueReviewAdapterContext context;
         private bool isReviewCommandRunning;
+        private bool isRecommendationAvailabilityRefreshPending;
         private AnomalyClassificationDecision anomalyPrediction;
         private string anomalyPredictionImagePath;
         private LabelingProjectData anomalyPredictionData;
@@ -58,6 +59,7 @@ namespace MvcVisionSystem
             set => context.SetImageQueueSelectionSuppressed?.Invoke(value);
         }
         private System.Windows.Threading.Dispatcher Dispatcher => context.Dispatcher;
+        private bool IsRecommendationMode => ImageQueueViewModel?.IsRecommendationMode == true;
 
         internal ImageQueueReviewAdapter(ImageQueueReviewAdapterContext context)
         {
@@ -180,16 +182,21 @@ namespace MvcVisionSystem
             Dictionary<(string Path, string Hash), bool> artifactChecks = null)
         {
             LabelSuspicionGroundTruth truth = imageQualityReviewWorkflowService.ReadLabelSuspicionGroundTruth(path, size, projectData);
-            ModelRegistrySettings registry = projectData.ProjectSettings?.ModelRegistry;
-            ModelCandidate inspection = registry?.Candidates?.FirstOrDefault(item => item?.CandidateId == registry.CurrentInspectionModelId);
-            TrainingRun inspectionRun = registry?.TrainingRuns?.FirstOrDefault(item => item?.TrainingRunId == inspection?.TrainingRunId);
-            LabelSuspicionModelIdentity inspectionIdentity = inspection != null && inspectionRun != null
-                && string.Equals(inspectionRun.WeightsSha256, inspection.WeightsSha256, StringComparison.OrdinalIgnoreCase)
-                && VerifyInspection()
-                ? new(inspection.TrainingRunId, inspection.WeightsSha256.ToLowerInvariant()) : null;
+            LabelSuspicionModelIdentity inspectionIdentity = GetInspectionLabelSuspicionIdentity(artifactChecks);
             string imageIdentity = File.Exists(path) ? HashingService.ComputeFileSha256(path, lowerCase: true) : string.Empty;
             return labelSuspicionReview.EvaluateVerified(truth, imageIdentity, inspectionIdentity,
                 predictions.Select(model => new LabelSuspicionModelIdentity(model.RunIdentity, model.ArtifactIdentity)).ToArray(), predictions, IsAnomalyDatasetPurpose());
+        }
+
+        private LabelSuspicionModelIdentity GetInspectionLabelSuspicionIdentity(Dictionary<(string Path, string Hash), bool> artifactChecks)
+        {
+            ModelRegistrySettings registry = projectData.ProjectSettings?.ModelRegistry;
+            ModelCandidate inspection = registry?.Candidates?.FirstOrDefault(item => item?.CandidateId == registry.CurrentInspectionModelId);
+            TrainingRun inspectionRun = registry?.TrainingRuns?.FirstOrDefault(item => item?.TrainingRunId == inspection?.TrainingRunId);
+            return inspection != null && inspectionRun != null
+                && string.Equals(inspectionRun.WeightsSha256, inspection.WeightsSha256, StringComparison.OrdinalIgnoreCase)
+                && VerifyInspection()
+                ? new(inspection.TrainingRunId, inspection.WeightsSha256.ToLowerInvariant()) : null;
 
             bool VerifyInspection()
             {
@@ -263,12 +270,29 @@ namespace MvcVisionSystem
                 AppendLog("Training image membership unavailable: " + error.Message);
                 history = Array.Empty<RecipeDatasetVersionSnapshot>();
             }
+            bool largeQueue = imageQueueItems.Count >= WpfImageQueuePanel.LargeQueueMinimumCount;
+            bool anomaly = IsAnomalyDatasetPurpose();
+            string activePath = activeImagePath;
+            var inspectionModel = new Lazy<LabelSuspicionModelIdentity>(() => GetInspectionLabelSuspicionIdentity(artifactChecks));
             foreach (WpfImageQueueItem row in imageQueueItems)
             {
                 try
                 {
+                    bool isActive = string.Equals(row.ImagePath, activePath, StringComparison.OrdinalIgnoreCase);
+                    if (largeQueue && !isActive && !context.ResultCache.HasCachedLabelReviewPrediction(row.ImagePath))
+                    {
+                        row.ModelDisagreement = null;
+                        row.LabelSuspicionCount = 0;
+                        row.IsLabelSuspicionEvaluated = false;
+                        bool hasSavedValue = anomaly ? row.HasAnomalyVerdict : row.HasSavedLabelFile;
+                        row.LabelSuspicionUnavailableReason = !hasSavedValue
+                            ? (anomaly ? "SavedVerdictUnavailable" : "SavedLabelsUnavailable")
+                            : inspectionModel.Value == null ? "TrainedModelUnavailable" : "InspectionPredictionUnavailable";
+                        continue;
+                    }
+
                     Size size;
-                    if (string.Equals(row.ImagePath, activeImagePath, StringComparison.OrdinalIgnoreCase)) size = activeImageSize;
+                    if (isActive) size = activeImageSize;
                     else { using System.Drawing.Image image = System.Drawing.Image.FromFile(row.ImagePath); size = image.Size; }
                     IReadOnlyList<LabelSuspicionPrediction> predictions = GetCurrentLabelSuspicionPredictionsCore(row.ImagePath, artifactChecks, history);
                     LabelSuspicionReport report = EvaluateSavedLabelSuspicion(row.ImagePath, size, predictions, artifactChecks);
@@ -392,7 +416,7 @@ namespace MvcVisionSystem
                 Rectangle bounds = item.Kind == LabelSuspicionKind.AnomalyVerdict ? new(Point.Empty, activeImageSize)
                     : item.Prediction != null ? CandidateReviewPresentationService.ClipCandidateBounds(item.Prediction, activeImageSize)
                     : item.Label != null ? new((int)item.Label.X, (int)item.Label.Y, (int)item.Label.Width, (int)item.Label.Height) : Rectangle.Empty;
-                return new RoiImageCanvasDetectionOverlay { Bounds = bounds, Color = Color.FromArgb(255, 210, 77), IsLabelSuspicion = true,
+                return new RoiImageCanvasDetectionOverlay { Bounds = bounds, Color = Color.FromArgb(145, 186, 255), IsLabelSuspicion = true,
                     // Native GL text is byte-based; localized reasons remain in the review panel.
                     Label = "!",
                     ContourPoints = item.Prediction != null ? CandidateReviewPresentationService.GetCandidateContourPoints(item.Prediction, activeImageSize) : Array.Empty<PointF>() };
@@ -471,7 +495,10 @@ namespace MvcVisionSystem
                     ImageQueueGrid.CurrentCell = new DataGridCellInfo(item, ImageQueueGrid.Columns[0]);
                 }
 
-                ImageQueueGrid.ScrollIntoView(item);
+                if (ImageQueuePanelControl?.IsLargeQueue == true)
+                    ImageQueuePanelControl.RestoreQueuePosition(item);
+                else
+                    ImageQueueGrid.ScrollIntoView(item);
             }
             finally
             {
@@ -520,12 +547,12 @@ namespace MvcVisionSystem
             ImageQueueViewModel.SetAnomalyDecisionSummary(IsAnomalyDatasetPurpose() ? anomalyImageReviewSession.ReviewStatus.BuildSummary() : null);
             ImageQueueViewModel.SetDatasetContentCounts(
                 summary.TotalCount,
-                imageQueueItems.Count(item => item?.IsLabeled == true),
-                imageQueueItems.Count(ImageQueueFilterService.IsReviewedQueueItem));
+                summary.LabeledCount,
+                summary.ReviewedCount);
             bool hasSearch = !string.IsNullOrWhiteSpace(GetImageQueueSearchText());
             int visibleCount = !hasSearch
                 ? ImageQueueFilterService.CountByFilter(summary, selectedFilter)
-                : imageQueueView?.Cast<object>().Count() ?? summary.TotalCount;
+                : imageQueueView is System.Windows.Data.CollectionView view ? view.Count : imageQueueView?.Cast<object>().Count() ?? summary.TotalCount;
             UpdateQueueQuickFilterButtons(summary, selectedFilter);
             SetDatasetStatus(ImageQueueFilterService.BuildDatasetStatusTextWithActiveImage(
                 summary,
@@ -575,7 +602,10 @@ namespace MvcVisionSystem
 
         internal void ApplyFilterSelectionChanged()
         {
-            ImageQueuePanelControl?.RefreshQueueView();
+            WpfImageQueueItem preferred = RefreshQueueForUserFilter();
+            RestoreQueuePositionAfterUserFilter(preferred, restoreActiveSelection: GetSelectedImageQueueFilter() == WpfImageQueueFilter.All);
+            if (IsRecommendationMode)
+                UpdateSelectedQueueImageButton(GetVisibleRecommendationSelection());
             UpdateImageQueueStatusText();
         }
 
@@ -592,15 +622,26 @@ namespace MvcVisionSystem
                 }
             }
 
-            ImageQueuePanelControl?.RefreshQueueView();
+            WpfImageQueueItem preferred = RefreshQueueForUserFilter();
+            RestoreQueuePositionAfterUserFilter(preferred);
             UpdateImageQueueStatusText();
         }
 
         internal void ApplySearchChanged(string searchText)
         {
-            ImageQueuePanelControl?.RefreshQueueView();
+            WpfImageQueueItem preferred = RefreshQueueForUserFilter();
+            if (IsRecommendationMode)
+            {
+                RestoreQueuePositionAfterUserFilter(preferred);
+                UpdateSelectedQueueImageButton(GetVisibleRecommendationSelection());
+                UpdateImageQueueStatusText();
+                return;
+            }
+
             SelectSingleVisibleQueueSearchResult(searchText);
-            if (string.IsNullOrWhiteSpace(searchText) && ImageQueueViewModel?.SelectedQueueItem == null)
+            RestoreQueuePositionAfterUserFilter(preferred, restoreActiveSelection: string.IsNullOrWhiteSpace(searchText));
+            if (ImageQueuePanelControl?.IsLargeQueue != true
+                && string.IsNullOrWhiteSpace(searchText) && ImageQueueViewModel?.SelectedQueueItem == null)
             {
                 WpfImageQueueItem item = imageQueueView?.Cast<object>().OfType<WpfImageQueueItem>().FirstOrDefault(candidate => context.CanOpenQueueItem?.Invoke(candidate) == true);
                 if (item != null) ImageQueueGrid.SelectedItem = item;
@@ -609,22 +650,70 @@ namespace MvcVisionSystem
             UpdateImageQueueStatusText();
         }
 
+        private WpfImageQueueItem RefreshQueueForUserFilter()
+        {
+            WpfImageQueueItem preferred = ImageQueueGrid?.SelectedItem as WpfImageQueueItem ?? ImageQueueViewModel?.SelectedQueueItem;
+            if (ImageQueuePanelControl?.IsLargeQueue != true)
+            {
+                ImageQueuePanelControl?.RefreshQueueView();
+                return preferred;
+            }
+
+            bool wasSuppressed = suppressImageQueueSelection;
+            suppressImageQueueSelection = true;
+            try
+            {
+                ImageQueuePanelControl.RefreshQueueView();
+            }
+            finally
+            {
+                suppressImageQueueSelection = wasSuppressed;
+            }
+
+            return preferred;
+        }
+
+        private void RestoreQueuePositionAfterUserFilter(WpfImageQueueItem preferred, bool restoreActiveSelection = false)
+        {
+            if (ImageQueuePanelControl?.IsLargeQueue != true)
+                return;
+
+            WpfImageQueueItem active = FindImageQueueItem(activeImagePath);
+            if (restoreActiveSelection && !IsRecommendationMode && active != null && ImageQueueGrid != null
+                && ImageQueueGrid.SelectedItem == null && imageQueueView?.Contains(active) == true)
+            {
+                bool wasSuppressed = suppressImageQueueSelection;
+                suppressImageQueueSelection = true;
+                try
+                {
+                    ImageQueueGrid.SelectedItem = active;
+                    if (ImageQueueViewModel != null)
+                        ImageQueueViewModel.SelectedQueueItem = active;
+                }
+                finally
+                {
+                    suppressImageQueueSelection = wasSuppressed;
+                }
+
+                UpdateSelectedQueueImageButton(active);
+            }
+
+            ImageQueuePanelControl.RestoreQueuePosition(preferred, active);
+        }
+
         internal void SelectSingleVisibleQueueSearchResult(string searchText = null)
         {
-            if (imageQueueView == null || ImageQueueGrid == null)
+            if (IsRecommendationMode || imageQueueView == null || ImageQueueGrid == null)
             {
                 return;
             }
 
-            IReadOnlyList<WpfImageQueueItem> visibleItems = imageQueueView
-                .Cast<object>()
-                .OfType<WpfImageQueueItem>()
-                .ToList();
-            WpfImageQueueItem item = ImageQueueFilterService.FindSingleItem(visibleItems);
+            WpfImageQueueItem[] visibleItems = imageQueueView.Cast<object>().OfType<WpfImageQueueItem>().Take(2).ToArray();
+            WpfImageQueueItem item = visibleItems.Length == 1 ? visibleItems[0] : null;
             if (item == null)
             {
                 string effectiveSearchText = searchText ?? GetImageQueueSearchText();
-                if (!string.IsNullOrWhiteSpace(effectiveSearchText) && visibleItems.Count == 0)
+                if (!string.IsNullOrWhiteSpace(effectiveSearchText) && visibleItems.Length == 0)
                 {
                     ClearSelectionAfterNoSearchMatch();
                 }
@@ -680,8 +769,52 @@ namespace MvcVisionSystem
             if (context.HasDisplayedInferenceResult?.Invoke() != true) context.ClearActiveImageAfterSearchNoMatch?.Invoke();
         }
 
+        internal void RestoreRecommendationSelection()
+        {
+            WpfImageQueueItem activeRow = imageQueueSelectionService.FindItem(imageQueueItems, activeImagePath);
+            if (!IsVisibleRecommendation(activeRow))
+                activeRow = null;
+
+            bool wasSuppressed = suppressImageQueueSelection;
+            suppressImageQueueSelection = true;
+            try
+            {
+                if (ImageQueueGrid != null)
+                {
+                    ImageQueueGrid.SelectedItem = activeRow;
+                    if (activeRow == null)
+                        ImageQueueGrid.CurrentCell = new DataGridCellInfo();
+                }
+
+                if (ImageQueueViewModel != null)
+                    ImageQueueViewModel.SelectedQueueItem = activeRow;
+            }
+            finally
+            {
+                suppressImageQueueSelection = wasSuppressed;
+            }
+
+            UpdateSelectedQueueImageButton(activeRow);
+        }
+
+        private bool IsVisibleRecommendation(WpfImageQueueItem item)
+            => item != null && ImageQueueViewModel?.IsRecommended(item) == true
+                && imageQueueView?.Contains(item) == true;
+
+        private WpfImageQueueItem GetVisibleRecommendationSelection()
+        {
+            var item = ImageQueueGrid?.SelectedItem as WpfImageQueueItem;
+            return ReferenceEquals(item, ImageQueueViewModel?.SelectedQueueItem) && IsVisibleRecommendation(item) ? item : null;
+        }
+
         internal void ExecuteSelectedQueueItemChanged(WpfImageQueueItem item)
         {
+            if (IsRecommendationMode)
+            {
+                UpdateSelectedQueueImageButton(GetVisibleRecommendationSelection());
+                return;
+            }
+
             WpfImageQueueItem selectedItem = imageQueueSelectionService.ResolveSelectedItem(item, imageQueueItems, activeImagePath);
             if (suppressImageQueueSelection)
             {
@@ -701,6 +834,12 @@ namespace MvcVisionSystem
 
         internal ImageQueueOpenSelection GetOpenSelectedQueueSelection()
         {
+            if (IsRecommendationMode)
+            {
+                WpfImageQueueItem selected = GetVisibleRecommendationSelection();
+                return new ImageQueueOpenSelection { Item = selected, OpenImagePath = selected?.ImagePath ?? string.Empty };
+            }
+
             var candidates = new List<WpfImageQueueItem>
             {
                 ImageQueueGrid?.SelectedItem as WpfImageQueueItem,
@@ -776,6 +915,35 @@ namespace MvcVisionSystem
         }
 
         internal void UpdateSelectedQueueImageButton(WpfImageQueueItem item)
+        {
+            if (IsRecommendationMode)
+            {
+                ApplySelectedQueueImageAvailability(GetVisibleRecommendationSelection());
+                QueueRecommendationAvailabilityRefresh();
+                return;
+            }
+
+            ApplySelectedQueueImageAvailability(item);
+        }
+
+        private void QueueRecommendationAvailabilityRefresh()
+        {
+            if (isRecommendationAvailabilityRefreshPending || isApplicationCloseApproved
+                || Dispatcher == null || Dispatcher.HasShutdownStarted)
+                return;
+
+            // SelectionChanged and its two-way binding can report in either order.
+            // Recheck the current references after data binding, never the previous event item.
+            isRecommendationAvailabilityRefreshPending = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                isRecommendationAvailabilityRefreshPending = false;
+                if (IsRecommendationMode && !isApplicationCloseApproved)
+                    ApplySelectedQueueImageAvailability(GetVisibleRecommendationSelection());
+            }), DispatcherPriority.Loaded);
+        }
+
+        private void ApplySelectedQueueImageAvailability(WpfImageQueueItem item)
         {
             bool canOpenSelectedImage = context.CanOpenQueueItem?.Invoke(item) == true;
 
@@ -1010,19 +1178,22 @@ namespace MvcVisionSystem
                 return;
             }
 
-            YoloImageReviewStatus status = imageQualityReviewWorkflowService.MarkConfirmed(activeReviewImagePath, Path.GetFileNameWithoutExtension(activeImagePath));
+            string reviewImagePath = activeReviewImagePath;
+            string imageName = Path.GetFileNameWithoutExtension(activeImagePath);
+            int pendingCount = IsAnomalyDatasetPurpose() ? 0 : pendingDetectionCandidates.Count;
+            YoloImageReviewStatus status = pendingCount > 0
+                ? imageQualityReviewWorkflowService.SetDetectionCandidates(reviewImagePath, imageName, pendingCount)
+                : imageQualityReviewWorkflowService.MarkConfirmed(reviewImagePath, imageName);
             if (!activeImageSize.IsEmpty)
             {
-                status = imageQualityReviewWorkflowService.RefreshLabelStatusAndReviewState(activeReviewImagePath, activeImageSize, projectData, hasActiveCandidates: false) ?? status;
+                status = imageQualityReviewWorkflowService.RefreshLabelStatusAndReviewState(
+                    reviewImagePath, activeImageSize, projectData, hasActiveCandidates: pendingCount > 0) ?? status;
             }
 
             ApplyReviewStatusToItem(FindImageQueueItem(activeImagePath), status);
             imageQualityReviewWorkflowService.SaveReviewStatus(projectData);
             MarkActiveAnomalyImageAbnormal();
-            // A confirmed save changes both the row's review state and any active
-            // worklist filter. Refresh the projection so the row cannot retain a
-            // stale "no object" presentation while the canvas already shows the
-            // saved labels.
+            // The filters must reflect both the saved label and any remaining candidates.
             RefreshImageQueueViewAfterItemStateChange();
             UpdateImageQueueStatusText();
         }

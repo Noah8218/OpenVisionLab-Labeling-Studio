@@ -20,6 +20,8 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 
         public bool IsSelected { get; set; }
 
+        public bool IsHitTestVisible { get; set; } = true;
+
         public bool IsLabelingSuggestion { get; set; }
         public bool IsInferencePrediction { get; set; }
 

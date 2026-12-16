@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Brush = System.Windows.Media.Brush;
@@ -56,6 +57,11 @@ namespace MvcVisionSystem
                     : string.Empty);
         }
 
+        internal static WpfImageQueueCatalogEntry CreateFromDirectoryEntry(
+            string imagePath, string fileName, string folderName, long length, DateTime lastWriteTime)
+            => new WpfImageQueueCatalogEntry(imagePath, fileName, folderName, FormatFileSize(length),
+                lastWriteTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+
         private static string FormatFileSize(long bytes)
         {
             if (bytes >= 1024 * 1024)
@@ -87,6 +93,8 @@ namespace MvcVisionSystem
         internal static readonly Brush LabelCompletedBrush = CreateFrozenBrush("#9CC3FF");
         internal static readonly Brush NoObjectBrush = CreateFrozenBrush("#C7B2FF");
         internal static readonly Brush TransparentBrush = CreateFrozenBrush("#00000000");
+        private static readonly RecentThumbnails RecentListThumbnails = new(192);
+        private static readonly RecentThumbnails RecentGridThumbnails = new(96);
 
         private bool hasInferenceResult;
         private bool? inferenceIsNg;
@@ -109,18 +117,19 @@ namespace MvcVisionSystem
         private YoloImageQualityReviewState qualityReviewState;
         private AnomalyImageReviewState anomalyReviewState;
         private bool isAnomalyReviewItem;
-        private ImageSource thumbnailSource;
+        private ThumbnailSlot thumbnail;
         private bool thumbnailLoadAttempted;
-        private readonly object thumbnailLock = new();
+        private object thumbnailLock;
         private bool isAnomalyGridSelected;
         private bool isDatasetGridSelected;
         private string datasetSplit = "train";
-        private ImageSource gridThumbnailSource;
+        private ThumbnailSlot gridThumbnail;
         private bool gridThumbnailLoadAttempted;
         private int sessionCandidateCount;
         private int labelSuspicionCount;
         private double? candidateUncertainty;
         private double? modelDisagreement;
+        private int recommendationRank;
         private AnomalyImageReviewState sessionCandidateAnomalyState;
         private double? sessionCandidateAnomalyScore;
         private bool isLabelSuspicionEvaluated;
@@ -142,6 +151,7 @@ namespace MvcVisionSystem
 
         public int SessionCandidateCount { get => sessionCandidateCount; set { if (SetField(ref sessionCandidateCount, Math.Max(0, value))) RefreshCandidateReviewSummary(); } }
         public int LabelSuspicionCount { get => labelSuspicionCount; set { if (SetField(ref labelSuspicionCount, Math.Max(0, value))) RefreshCandidateReviewSummary(); } }
+        internal string CandidateContentIdentity { get; set; } = string.Empty;
         public double? CandidateUncertainty { get => candidateUncertainty; set => SetField(ref candidateUncertainty, value); }
         public double? ModelDisagreement { get => modelDisagreement; set => SetField(ref modelDisagreement, value); }
         public AnomalyImageReviewState SessionCandidateAnomalyState { get => sessionCandidateAnomalyState; set { if (SetField(ref sessionCandidateAnomalyState, value)) RefreshCandidateReviewSummary(); } }
@@ -173,38 +183,9 @@ namespace MvcVisionSystem
 
         public string Modified { get; private set; } = string.Empty;
 
-        public ImageSource ThumbnailSource
-        {
-            get
-            {
-                // The labeling row binds this with IsAsync (worker thread) and the inference row binds it directly (UI
-                // thread). Without the lock the second caller saw "attempted" before the first finished decoding, got
-                // null and never heard of the result: rows first shown on the inference stage stayed blank (r11 capture).
-                lock (thumbnailLock)
-                {
-                    if (!thumbnailLoadAttempted)
-                    {
-                        thumbnailSource = CreateThumbnailSource(ImagePath);
-                        thumbnailLoadAttempted = true;
-                    }
+        public ImageSource ThumbnailSource => GetThumbnail(ref thumbnail, ref thumbnailLoadAttempted, isGrid: false);
 
-                    return thumbnailSource;
-                }
-            }
-        }
-
-        public ImageSource GridThumbnailSource
-        {
-            get
-            {
-                if (!gridThumbnailLoadAttempted)
-                {
-                    gridThumbnailLoadAttempted = true;
-                    gridThumbnailSource = CreateThumbnailSource(ImagePath, 150);
-                }
-                return gridThumbnailSource;
-            }
-        }
+        public ImageSource GridThumbnailSource => GetThumbnail(ref gridThumbnail, ref gridThumbnailLoadAttempted, isGrid: true);
 
         public bool IsAnomalyGridSelected { get => isAnomalyGridSelected; set => SetField(ref isAnomalyGridSelected, value); }
 
@@ -276,6 +257,19 @@ namespace MvcVisionSystem
 
         public string LocalizedQueueBadgeText => LocalizeBadgeText(queueBadgeText);
 
+        internal int RecommendationRank
+        {
+            get => recommendationRank;
+            set
+            {
+                if (SetField(ref recommendationRank, value))
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(QueueImageReviewStatusText)));
+            }
+        }
+
+        public string QueueImageReviewStatusText => recommendationRank > 0
+            ? $"#{recommendationRank} · {LocalizedImageReviewStatusText}" : LocalizedImageReviewStatusText;
+
         public string LocalizedQueueStatusSummary => isAnomalyReviewItem
             ? string.Format(CultureInfo.InvariantCulture, T("WpfAnomalyGrid.QueueSummary"), T(anomalyReviewState switch
             {
@@ -324,6 +318,8 @@ namespace MvcVisionSystem
             YoloImageQualityReviewState.Reviewed => SuccessBrush,
             _ => HasSavedNoObjectLabel ? NoObjectBrush : hasSavedLabelFile || isAnomalyReviewItem && anomalyReviewState != AnomalyImageReviewState.Unreviewed ? LabelCompletedBrush : MutedBrush
         };
+
+        public bool UsesSecondaryQueueStatusText => ReferenceEquals(ImageReviewStatusBrush, MutedBrush);
 
         public bool HasSavedNoObjectLabel => !isAnomalyReviewItem && hasSavedLabelFile
             && (string.Equals(labelStatus, "객체 없음", StringComparison.Ordinal) || string.Equals(labelStatus, "Empty Label", StringComparison.OrdinalIgnoreCase));
@@ -413,8 +409,10 @@ namespace MvcVisionSystem
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedQueueBadgeText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedQueueStatusSummary)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedImageReviewStatusText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(QueueImageReviewStatusText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedAnomalyVerdictText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ImageReviewStatusBrush)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UsesSecondaryQueueStatusText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AnnotationCountText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedQueueRowToolTip)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedQueueRowAccessibleName)));
@@ -462,8 +460,10 @@ namespace MvcVisionSystem
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedDetectStatus)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedQueueStatusSummary)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedImageReviewStatusText)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(QueueImageReviewStatusText)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LocalizedAnomalyVerdictText)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ImageReviewStatusBrush)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UsesSecondaryQueueStatusText)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AnnotationCountText)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasAnomalyVerdict)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSavedNoObjectLabel)));
@@ -811,6 +811,113 @@ namespace MvcVisionSystem
                 || string.Equals(propertyName, nameof(IsAnomalyReviewItem), StringComparison.Ordinal);
         }
 
+        private ImageSource GetThumbnail(ref ThumbnailSlot slot, ref bool loadAttempted, bool isGrid)
+        {
+            // Labeling uses an asynchronous binding and Inference requests thumbnails on its UI thread.
+            lock (LazyInitializer.EnsureInitialized(ref thumbnailLock))
+            {
+                if (loadAttempted && slot == null)
+                {
+                    return null;
+                }
+
+                if (slot == null || !slot.Image.TryGetTarget(out BitmapSource image))
+                {
+                    image = (isGrid ? CreateThumbnailSource(ImagePath, 150) : CreateThumbnailSource(ImagePath)) as BitmapSource;
+                    loadAttempted = true;
+                    if (image == null)
+                    {
+                        slot = null;
+                        return null;
+                    }
+
+                    if (slot == null)
+                    {
+                        slot = new ThumbnailSlot(image);
+                    }
+                    else
+                    {
+                        slot.Image.SetTarget(image);
+                    }
+                }
+
+                (isGrid ? RecentGridThumbnails : RecentListThumbnails).Retain(slot, image);
+                return image;
+            }
+        }
+
+        private sealed class ThumbnailSlot
+        {
+            internal ThumbnailSlot(BitmapSource image)
+            {
+                Image = new WeakReference<BitmapSource>(image);
+            }
+
+            internal WeakReference<BitmapSource> Image { get; }
+
+            internal BitmapSource RetainedImage { get; set; }
+
+            internal LinkedListNode<RetainedThumbnail> Node { get; set; }
+        }
+
+        private readonly record struct RetainedThumbnail(WeakReference<ThumbnailSlot> Slot, long Bytes);
+
+        private sealed class RecentThumbnails
+        {
+            private const long MaximumBytes = 8L * 1024 * 1024;
+            private readonly LinkedList<RetainedThumbnail> recent = new();
+            private readonly int capacity;
+            private long retainedBytes;
+
+            internal RecentThumbnails(int capacity)
+            {
+                this.capacity = capacity;
+            }
+
+            internal void Retain(ThumbnailSlot slot, BitmapSource image)
+            {
+                lock (recent)
+                {
+                    if (slot.Node != null)
+                    {
+                        if (slot.Node != recent.Last)
+                        {
+                            recent.Remove(slot.Node);
+                            recent.AddLast(slot.Node);
+                        }
+
+                        return;
+                    }
+
+                    // Estimate at least 32 bits per pixel for the displayed surface.
+                    long bytesPerRow = ((long)image.PixelWidth * Math.Max(32, image.Format.BitsPerPixel) + 7) / 8;
+                    long bytes = bytesPerRow * image.PixelHeight;
+                    if (bytes > MaximumBytes)
+                    {
+                        return;
+                    }
+
+                    // The queue row owns the slot. The list cannot keep a closed queue's images alive.
+                    slot.RetainedImage = image;
+                    slot.Node = recent.AddLast(new RetainedThumbnail(new WeakReference<ThumbnailSlot>(slot), bytes));
+                    retainedBytes += bytes;
+
+                    while (recent.Count > capacity || retainedBytes > MaximumBytes)
+                    {
+                        RetainedThumbnail entry = recent.First.Value;
+                        if (entry.Slot.TryGetTarget(out ThumbnailSlot removed))
+                        {
+                            removed.RetainedImage = null;
+                            removed.Node = null;
+                        }
+
+                        retainedBytes -= entry.Bytes;
+                        recent.RemoveFirst();
+                    }
+                }
+            }
+        }
+
         internal static ImageSource CreateThumbnailSource(string imagePath, int decodePixelWidth = 42)
         {
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
@@ -955,7 +1062,7 @@ namespace MvcVisionSystem
         LabelSuspicion
     }
 
-    public enum ImageQueueSort { File, Uncertain, Disagreement }
+    public enum ImageQueueSort { File, Uncertain, Disagreement, Recommended }
     public sealed record ImageQueueSortOption(ImageQueueSort Sort, string Text, bool IsEnabled, string Reason);
 
     public sealed class WpfImageQueueDetail

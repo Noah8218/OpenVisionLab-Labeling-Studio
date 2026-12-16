@@ -76,7 +76,8 @@ namespace MvcVisionSystem
         {
             if (result != null && !result.Succeeded) return;
             if (result == null) context.CandidateReviewState.ClearPendingCandidates();
-            else context.CandidateReviewState.LoadPendingCandidates(result.Candidates, clearConfirmed: true);
+            // Restoring a model replaces its predictions. ImageChangeStateAdapter owns clearing the previous image.
+            else context.CandidateReviewState.LoadPendingCandidates(result.Candidates, clearConfirmed: false);
             context.RefreshCandidateList?.Invoke();
             context.RedrawReviewRois?.Invoke();
             context.RefreshCanvasWorkflowContext?.Invoke();

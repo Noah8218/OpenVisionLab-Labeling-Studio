@@ -93,7 +93,10 @@ namespace MvcVisionSystem.Yolo
                 string segmentPath = Path.Combine(segmentDirectory, $"{fileStem}.json");
                 string maskPath = Path.Combine(maskDirectory, $"{fileStem}.png");
                 string labelPath = Path.Combine(labelDirectory, $"{fileStem}.txt");
+                int errorsBefore = result.Errors.Count;
                 List<string> lines = BuildLabelLines(segmentPath, maskPath, data.ClassNamedList, imagePath, mode, result);
+                if (result.Errors.Count != errorsBefore)
+                    continue;
                 if (lines.Count == 0)
                 {
                     if (!IsEmptyLabelFile(labelPath))
@@ -267,6 +270,12 @@ namespace MvcVisionSystem.Yolo
                 return lines;
             }
 
+            if (annotation?.Polygons is not { Count: > 0 })
+            {
+                result.Errors.Add($"{mode} missing polygon data: {Path.GetFileName(segmentPath)}");
+                return lines;
+            }
+
             SegmentationInterchangeContractService.AppendDistinctWarnings(
                 result.Warnings,
                 SegmentationInterchangeContractService.AuditAnnotation(
@@ -279,12 +288,17 @@ namespace MvcVisionSystem.Yolo
                 return lines;
             }
 
-            IReadOnlyDictionary<string, List<LabelingSegmentationObject>> segmentsByClass =
-                YoloSegmentationAnnotationService.LoadSegmentationObjects(
-                    segmentPath,
-                    maskPath,
-                    classes,
-                    imageSize);
+            IReadOnlyDictionary<string, List<LabelingSegmentationObject>> segmentsByClass;
+            try
+            {
+                segmentsByClass = YoloSegmentationAnnotationService.LoadSegmentationObjects(
+                    annotation, segmentPath, maskPath, classes, imageSize);
+            }
+            catch (InvalidDataException error)
+            {
+                result.Errors.Add($"{mode} invalid segmentation data at {Path.GetFileName(segmentPath)}: {error.Message}");
+                return lines;
+            }
             foreach (KeyValuePair<string, List<LabelingSegmentationObject>> classSegments in segmentsByClass)
             {
                 int classIndex = ResolveClassIndex(classSegments.Key, classes);
@@ -302,9 +316,12 @@ namespace MvcVisionSystem.Yolo
                             segment.MaskData,
                             segment.MaskSize,
                             imageSize).ToList();
-                        polygons = regions.Count > 0
-                            ? regions.Select(region => region.Points).ToList()
-                            : new[] { SegmentationGeometry.RectangleToPolygon(segment.Bounds, imageSize) };
+                        if (regions.Count == 0)
+                        {
+                            result.Errors.Add($"{mode} raster mask has no YOLO polygon contour: {Path.GetFileName(segmentPath)}");
+                            return new List<string>();
+                        }
+                        polygons = regions.Select(region => region.Points).ToList();
                     }
                     else
                     {

@@ -21,6 +21,16 @@ namespace MvcVisionSystem
 
         public WpfObjectReviewPanelViewModel ViewModel => DataContext as WpfObjectReviewPanelViewModel;
 
+        internal void ShowLossMetadata()
+        {
+            ObjectReviewSecondaryEditor.SetCurrentValue(Expander.IsExpandedProperty, true);
+            ObjectMetadataExpander.SetCurrentValue(Expander.IsExpandedProperty, true);
+            Dispatcher.BeginInvoke(new System.Action(() =>
+            {
+                if (TogglePersistentOccludedButton.IsVisible) TogglePersistentOccludedButton.BringIntoView();
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
         public WpfCandidateReviewPanelViewModel CandidateReviewViewModel
         {
             get => (WpfCandidateReviewPanelViewModel)GetValue(CandidateReviewViewModelProperty);

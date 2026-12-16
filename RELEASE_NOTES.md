@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-16
+
+- Added 3D mask editing, linked height and surface views, and point cloud labeling with separate revision history.
+- Added 2D geometry editing. The Windows executable is now named `OpenVisionLab Labeling Studio.exe`.
+- Smart Mask now lets you correct the whole mask or just the connected region around a point, revisit earlier corrections and compare results with and without the prior mask. Confirm the chosen mask, then save the label separately.
+- For the next image, copy saved labels at their original coordinates or locate a single saved box after a small shift. Preview the match before applying it and saving.
+- Open a disputed image from model comparison, correct the label and return to the same comparison. After saving a correction, re-evaluate the models before choosing one for inspection.
+- Fixed a full refresh of the 10,000-row image queue when marking a single image complete or incomplete. Only the changed row is filtered again.
+- Fixed project archive path handling when restoring to a different folder.
+
 ## 0.4.5 — 2026-12-16
 
 - Updated both READMEs with a 12-second Smart Mask demo showing 20 individually confirmed capsule masks, saving and reopening. The recording uses a development build. Application features, label formats and runtime requirements are unchanged from 0.4.4.

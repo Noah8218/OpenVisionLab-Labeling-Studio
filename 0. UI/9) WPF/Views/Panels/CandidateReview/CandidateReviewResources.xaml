@@ -3,6 +3,15 @@
                     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                     xmlns:local="clr-namespace:MvcVisionSystem">
     <local:KoreanWordBoundaryConverter x:Key="CandidateReviewWordBoundaryConverter" />
+    <DataTemplate x:Key="CandidateClassFilterItemTemplate">
+        <TextBlock x:Name="ClassNameText" Text="{Binding}" TextWrapping="Wrap" />
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding}" Value="">
+                <Setter TargetName="ClassNameText" Property="Text"
+                        Value="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.AllClasses]}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
         <Style x:Key="CandidateReviewButtonStyle" TargetType="{x:Type ui:Button}">
             <Setter Property="Template" Value="{DynamicResource WpfUiDarkButtonTemplate}" />
             <Setter Property="Background" Value="{DynamicResource ToolbarButtonBrush}" />
@@ -36,7 +45,7 @@
                     <StackPanel>
                         <TextBlock Text="{Binding LabelSuspicionTitle}" Foreground="{DynamicResource PrimaryTextBrush}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                         <TextBlock Text="{Binding LabelSuspicionStateText}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                        <TextBlock Text="{Binding LabelSuspicionWarningText, Mode=OneWay, Converter={StaticResource CandidateReviewWordBoundaryConverter}}" AutomationProperties.Name="{Binding LabelSuspicionWarningText, Mode=OneWay}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,4,0,4"/>
+                        <TextBlock Text="{Binding LabelSuspicionWarningText, Mode=OneWay, Converter={StaticResource CandidateReviewWordBoundaryConverter}}" AutomationProperties.Name="{Binding LabelSuspicionWarningText, Mode=OneWay}" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,4"/>
                         <TextBlock Text="{Binding LabelSuspicionDiagnostic}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                         <ItemsControl ItemsSource="{Binding LabelSuspicions}">
                             <ItemsControl.ItemTemplate><DataTemplate>

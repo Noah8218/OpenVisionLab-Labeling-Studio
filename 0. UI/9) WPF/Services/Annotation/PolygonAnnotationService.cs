@@ -25,20 +25,30 @@ namespace MvcVisionSystem
 
         public bool IsClosed { get; private set; }
 
+        internal event Action DraftCleared;
+
         public void Reset()
         {
+            bool hadPoints = points.Count > 0;
             points.Clear();
             IsClosed = false;
+            if (hadPoints)
+                DraftCleared?.Invoke();
         }
 
         public bool RemoveLastPoint()
         {
             if (IsClosed || points.Count == 0) return false;
             points.RemoveAt(points.Count - 1);
+            if (points.Count == 0)
+                DraftCleared?.Invoke();
             return true;
         }
 
         public bool TryAddPoint(Point imagePoint, Size imageSize, out bool closed)
+            => TryAddPoint(imagePoint, imageSize, closeNearStart: true, out closed);
+
+        internal bool TryAddPoint(Point imagePoint, Size imageSize, bool closeNearStart, out bool closed)
         {
             closed = false;
             if (IsClosed || imageSize.Width <= 0 || imageSize.Height <= 0)
@@ -47,7 +57,7 @@ namespace MvcVisionSystem
             }
 
             Point clipped = ClampToImage(imagePoint, imageSize);
-            if (points.Count >= 3 && IsNearStart(clipped, DefaultCloseDistancePixels))
+            if (closeNearStart && points.Count >= 3 && IsNearStart(clipped, DefaultCloseDistancePixels))
             {
                 IsClosed = true;
                 closed = true;

@@ -17,9 +17,10 @@ namespace MvcVisionSystem
 {
     internal sealed class CandidateReviewStateAdapter
     {
-        private const string AllCandidateClassesFilter = "모든 클래스";
         private readonly CandidateReviewStateAdapterContext context;
-        private string selectedCandidateClassFilter = AllCandidateClassesFilter;
+        private string selectedCandidateClassFilter = string.Empty;
+        private string classFilterImagePath;
+        private int classFilterResultVersion;
 
         internal CandidateReviewStateAdapter(CandidateReviewStateAdapterContext context)
         {
@@ -48,6 +49,7 @@ namespace MvcVisionSystem
         private bool isApplicationCloseApproved => context.IsApplicationCloseApproved?.Invoke() == true;
         private bool isCandidateMutationBlocked => isApplicationCloseApproved || imageDetectionWorkflowService.IsDetecting || context.IsCandidateMutationBlocked?.Invoke() == true;
         private bool isInferenceInspectionOnly => context.IsInferenceInspectionOnly?.Invoke() == true;
+        private bool isInferenceWorkspaceStage => context.IsInferenceWorkspaceStage?.Invoke() == true;
         private bool Topmost => context.IsTopmostProvider?.Invoke() == true;
         private Slider CandidateConfidenceSlider => context.CandidateConfidenceSlider;
         private ListBox CandidateListBox => context.CandidateListBox;
@@ -106,7 +108,7 @@ namespace MvcVisionSystem
 
             WpfDetectionOverlayPresentation presentation = candidateReviewPresentationService.BuildOverlayPresentation(
                 activeImagePath,
-                pendingDetectionCandidates,
+                isInferenceWorkspaceStage ? pendingDetectionCandidates : GetVisibleCandidateList(),
                 GetSelectedCandidate(),
                 GetCandidateConfidenceFilter(),
                 IsCandidateHighOverlap,
@@ -134,14 +136,14 @@ namespace MvcVisionSystem
 
         internal void MainCanvasViewModel_DetectionOverlayClicked(object sender, int candidateIndex)
         {
-            if (isApplicationCloseApproved
-                || candidateIndex < 0
-                || candidateIndex >= pendingDetectionCandidates.Count)
+            if (isApplicationCloseApproved || candidateIndex < 0)
             {
                 return;
             }
 
-            YoloWorkerSmokeCandidate candidate = pendingDetectionCandidates[candidateIndex];
+            IReadOnlyList<YoloWorkerSmokeCandidate> visibleCandidates = GetVisibleCandidateList();
+            if (candidateIndex >= visibleCandidates.Count) return;
+            YoloWorkerSmokeCandidate candidate = visibleCandidates[candidateIndex];
             RefreshCandidateListWithPreferred(candidate);
             ShowCandidateReviewWorkflowView();
             CandidateListBox?.ScrollIntoView(CandidateReviewViewModel?.SelectedCandidate);
@@ -161,15 +163,15 @@ namespace MvcVisionSystem
                 return;
             }
 
-            RefreshCandidateList();
+            RefreshCandidateListWithPreferred(GetSelectedCandidate());
+            RedrawReviewRois();
         }
 
         internal void ExecuteCandidateClassFilterChangedCommand(string classFilter)
         {
-            selectedCandidateClassFilter = string.IsNullOrWhiteSpace(classFilter)
-                ? AllCandidateClassesFilter
-                : classFilter.Trim();
-            RefreshCandidateList();
+            selectedCandidateClassFilter = classFilter?.Trim() ?? string.Empty;
+            RefreshCandidateListWithPreferred(GetSelectedCandidate());
+            RedrawReviewRois();
         }
         #endregion
 
@@ -197,9 +199,16 @@ namespace MvcVisionSystem
 
         internal void RefreshCandidateListViewModel(YoloWorkerSmokeCandidate preferredCandidate)
         {
-            CandidateReviewViewModel.SetCandidateClassFilters(
-                pendingDetectionCandidates.Select(CandidateReviewPresenter.GetClassName),
-                selectedCandidateClassFilter);
+            string imagePath = activeImagePath;
+            int resultVersion = candidateReviewState.PendingResultVersion;
+            bool resultChanged = resultVersion != classFilterResultVersion
+                || !string.Equals(imagePath, classFilterImagePath, StringComparison.OrdinalIgnoreCase);
+            classFilterResultVersion = resultVersion;
+            classFilterImagePath = imagePath;
+            IEnumerable<string> availableClasses = pendingDetectionCandidates.Select(CandidateReviewPresenter.GetClassName);
+            // Keep options from this result when confirmation or skip removes the last candidate of a class.
+            if (!resultChanged) availableClasses = availableClasses.Concat(CandidateReviewViewModel.CandidateClassFilters);
+            CandidateReviewViewModel.SetCandidateClassFilters(availableClasses, resultChanged ? string.Empty : selectedCandidateClassFilter);
             selectedCandidateClassFilter = CandidateReviewViewModel.SelectedCandidateClassFilter;
             WpfCandidateReviewListPresentation presentation = candidateReviewPresentationService.BuildListPresentation(
                 pendingDetectionCandidates,
@@ -209,7 +218,8 @@ namespace MvcVisionSystem
                 GetMinimumDetectionConfidence(),
                 candidate => CandidateReviewPresentationService.ClipCandidateBounds(candidate, activeImageSize),
                 GetCandidateOverlapInfo,
-                context.IsInferenceInspectionOnly?.Invoke() == true);
+                resultOnly: isInferenceInspectionOnly,
+                hasClassFilter: !isInferenceWorkspaceStage && !string.IsNullOrEmpty(selectedCandidateClassFilter));
 
             IReadOnlyList<WpfClassCatalogListItem> classes = context.ClassCatalogProvider?.Invoke() ?? Array.Empty<WpfClassCatalogListItem>();
             foreach (WpfCandidateReviewListItem row in presentation.Rows)
@@ -253,7 +263,8 @@ namespace MvcVisionSystem
             bool hasSelectedCandidate = selectedCandidate != null;
             bool canConfirmCandidates = !isInferenceInspectionOnly;
             bool selectedConfirmable = canConfirmCandidates && hasVisibleCandidates && hasSelectedCandidate && IsCandidateConfirmable(selectedCandidate);
-            bool hasConfirmableCandidates = canConfirmCandidates && hasVisibleCandidates && visibleCandidates.Any(IsCandidateConfirmable);
+            int visibleConfirmableCount = canConfirmCandidates && hasVisibleCandidates ? visibleCandidates.Count(IsCandidateConfirmable) : 0;
+            bool hasConfirmableCandidates = visibleConfirmableCount > 0;
             if (CandidateReviewViewModel != null)
             {
                 foreach (WpfCandidateReviewListItem row in CandidateReviewViewModel.Candidates)
@@ -281,7 +292,8 @@ namespace MvcVisionSystem
                 isInferenceInspectionOnly
                     ? OpenVisionLanguageService.T("WpfInference.ResultOnly.ConfirmBlocked")
                     : hasConfirmableCandidates ? OpenVisionLanguageService.T("WpfCandidate.Draft.ConfirmAllHint") : "\uD655\uC815\uD560 \uD6C4\uBCF4\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4. \uAE30\uC874 \uB77C\uBCA8\uACFC \uACB9\uCE58\uB294 \uD6C4\uBCF4\uB294 \uC81C\uC678\uB429\uB2C8\uB2E4.",
-                hasSelectedCandidate ? "\uC120\uD0DD AI \uD6C4\uBCF4 \uAC74\uB108\uB6F0\uAE30" : "\uAC74\uB108\uB6F8 AI \uD6C4\uBCF4\uB97C \uC120\uD0DD\uD558\uC138\uC694.");
+                hasSelectedCandidate ? "\uC120\uD0DD AI \uD6C4\uBCF4 \uAC74\uB108\uB6F0\uAE30" : "\uAC74\uB108\uB6F8 AI \uD6C4\uBCF4\uB97C \uC120\uD0DD\uD558\uC138\uC694.",
+                visibleConfirmableCount: isInferenceWorkspaceStage ? null : visibleConfirmableCount);
             CandidateReviewViewModel?.SetNavigationState(canNavigateCandidates, canNavigateCandidates, canFocusCandidate);
             CandidateReviewViewModel?.SetCurrentLabelFocusState(
                 canFocusCurrentLabel,
@@ -354,17 +366,17 @@ namespace MvcVisionSystem
         internal IReadOnlyList<YoloWorkerSmokeCandidate> GetVisibleCandidateList()
         {
             double minimum = GetCandidateConfidenceFilter();
-            if (context.IsInferenceWorkspaceStage?.Invoke() == true)
+            if (isInferenceWorkspaceStage)
                 return pendingDetectionCandidates.Where(candidate => candidate != null && (candidate.ImageLevel || candidate.Confidence >= minimum)).ToArray();
             IReadOnlyList<YoloWorkerSmokeCandidate> candidates = candidateReviewState.GetVisibleCandidates(minimum);
-            if (string.Equals(selectedCandidateClassFilter, AllCandidateClassesFilter, StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(selectedCandidateClassFilter))
             {
                 return candidates;
             }
 
             return candidates
                 .Where(candidate => string.Equals(
-                    CandidateReviewPresenter.GetClassName(candidate),
+                    CandidateReviewPresenter.GetClassName(candidate).Trim(),
                     selectedCandidateClassFilter,
                     StringComparison.OrdinalIgnoreCase))
                 .ToList();

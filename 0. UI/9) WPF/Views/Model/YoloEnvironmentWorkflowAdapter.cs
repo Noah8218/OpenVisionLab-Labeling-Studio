@@ -541,6 +541,9 @@ namespace MvcVisionSystem
             PythonModelSettings trialSettings = context.CreateTrialModelSettings?.Invoke(selectedModel);
             if (trialSettings == null)
             {
+                AppendLog(OpenVisionLab.OpenVisionLanguageService.T(
+                    DetectionWorkflowAdapter.GetTrialUnavailableReasonKey(projectData?.ProjectSettings?.PythonModel, selectedModel)
+                    ?? DetectionWorkflowAdapter.TrialUnavailableKey));
                 return;
             }
 

@@ -31,6 +31,8 @@ namespace MvcVisionSystem.Yolo
 
         public string Split { get; internal set; } = string.Empty;
 
+        public double ComponentIouThreshold { get; internal set; }
+
         public SegmentationPredictionRunSummary Baseline { get; internal set; } = new SegmentationPredictionRunSummary();
 
         public SegmentationPredictionRunSummary Candidate { get; internal set; } = new SegmentationPredictionRunSummary();
@@ -51,6 +53,18 @@ namespace MvcVisionSystem.Yolo
         public string CheckpointSha256 { get; set; } = string.Empty;
 
         public int ImageCount { get; set; }
+
+        // One image is one view. This manifest has no physical part identity.
+        public int TruePositiveImages { get; internal set; }
+        public int FalseNegativeImages { get; internal set; }
+        public int TrueNegativeImages { get; internal set; }
+        public int FalsePositiveImages { get; internal set; }
+
+        public double? ImageMissRate => TruePositiveImages + FalseNegativeImages == 0
+            ? null : (double)FalseNegativeImages / (TruePositiveImages + FalseNegativeImages);
+
+        public double? ImageFalseAlarmRate => TrueNegativeImages + FalsePositiveImages == 0
+            ? null : (double)FalsePositiveImages / (TrueNegativeImages + FalsePositiveImages);
 
         public double MeanDice { get; set; }
 
@@ -81,6 +95,9 @@ namespace MvcVisionSystem.Yolo
         public int FalsePositiveComponents { get; set; }
 
         public int FalseNegativeComponents { get; set; }
+
+        public double? ComponentMissRate => TruePositiveComponents + FalseNegativeComponents == 0
+            ? null : (double)FalseNegativeComponents / (TruePositiveComponents + FalseNegativeComponents);
 
         public double Dice { get; set; }
 

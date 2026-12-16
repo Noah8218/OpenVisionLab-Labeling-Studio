@@ -71,7 +71,9 @@ namespace MvcVisionSystem
                 for (int index = 0; index < (manualSegments?.Count ?? 0); index++)
                 {
                     LabelingSegmentationObject segment = manualSegments[index];
-                    if (segment?.IsRasterMask != true)
+                    if (segment?.IsRasterMask != true
+                        || (command.EraserScope == MaskEraserScope.SelectedObject
+                            && !ReferenceEquals(command.SelectedSegment, segment)))
                     {
                         continue;
                     }

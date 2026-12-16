@@ -8,7 +8,24 @@ namespace MvcVisionSystem.Yolo
 {
     public static class ModelAdapterCatalogService
     {
-        public static IReadOnlyList<ModelAdapterCatalogItem> BuildCatalog()
+        private static readonly IReadOnlyList<ModelAdapterTaskSpec> UltralyticsTasks = Array.AsReadOnly(new[]
+        {
+            new ModelAdapterTaskSpec(LabelingDatasetPurpose.ObjectDetection, "detect", "imagePath", "boxes", "Ultralytics detect .pt", CanTrain: true, CanInfer: true, CanCompare: true),
+            new ModelAdapterTaskSpec(LabelingDatasetPurpose.Segmentation, "segment", "imagePath", "polygons", "Ultralytics segment .pt", CanTrain: true, CanInfer: true, CanCompare: true),
+            new ModelAdapterTaskSpec(LabelingDatasetPurpose.AnomalyDetection, "classify", "imagePath", "normal/abnormal", "Ultralytics classify .pt", CanTrain: true, CanInfer: true, CanCompare: true)
+        });
+
+        private static readonly IReadOnlyList<ModelAdapterCatalogItem> Catalog = CreateCatalog();
+
+        public static IReadOnlyList<ModelAdapterCatalogItem> BuildCatalog() => Catalog;
+
+        public static ModelAdapterTaskSpec FindTask(string modelEngine, LabelingDatasetPurpose purpose)
+        {
+            string engine = PythonModelSettings.NormalizeModelEngine(modelEngine);
+            return Catalog.FirstOrDefault(item => item.ModelEngine == engine)?.Tasks.FirstOrDefault(task => task.Purpose == purpose);
+        }
+
+        private static IReadOnlyList<ModelAdapterCatalogItem> CreateCatalog()
         {
             string interchangeFormats = string.Join(
                 ", ",
@@ -18,7 +35,7 @@ namespace MvcVisionSystem.Yolo
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .OrderBy(item => item, StringComparer.OrdinalIgnoreCase));
 
-            return new[]
+            return Array.AsReadOnly(new[]
             {
                 new ModelAdapterCatalogItem
                 {
@@ -34,6 +51,11 @@ namespace MvcVisionSystem.Yolo
                 new ModelAdapterCatalogItem
                 {
                     AdapterKey = "yolov5-detect",
+                    ModelEngine = PythonModelSettings.EngineYoloV5,
+                    Tasks = Array.AsReadOnly(new[]
+                    {
+                        new ModelAdapterTaskSpec(LabelingDatasetPurpose.ObjectDetection, "detect", "imagePath", "boxes", "YOLOv5 .pt", CanTrain: true, CanInfer: true, CanCompare: true)
+                    }),
                     DisplayName = "YOLOv5 객체 탐지",
                     AvailabilityText = "로컬 학습·추론 지원",
                     TaskContractText = "객체 탐지만 지원합니다.",
@@ -45,6 +67,8 @@ namespace MvcVisionSystem.Yolo
                 new ModelAdapterCatalogItem
                 {
                     AdapterKey = "yolov8-local",
+                    ModelEngine = PythonModelSettings.EngineYoloV8,
+                    Tasks = UltralyticsTasks,
                     DisplayName = "YOLOv8 로컬 실행 환경",
                     AvailabilityText = "로컬 실행 지원",
                     TaskContractText = "객체 탐지·세그멘테이션·이미지 단위 이상탐지는 작업별로 지원 조건이 다릅니다.",
@@ -56,6 +80,11 @@ namespace MvcVisionSystem.Yolo
                 new ModelAdapterCatalogItem
                 {
                     AdapterKey = "unet-segmentation",
+                    ModelEngine = PythonModelSettings.EngineUnet,
+                    Tasks = Array.AsReadOnly(new[]
+                    {
+                        new ModelAdapterTaskSpec(LabelingDatasetPurpose.Segmentation, "segment", "imagePath", "mask/polygons", "openvisionlab-unet-v1", CanTrain: true, CanInfer: true, CanCompare: true)
+                    }),
                     DisplayName = "U-Net 세그멘테이션",
                     AvailabilityText = "로컬 PyTorch 학습·추론·비교 지원",
                     TaskContractText = "세그멘테이션만 지원합니다. 객체 탐지 박스나 이상탐지 OK/NG 판정에는 사용하지 않습니다.",
@@ -67,6 +96,11 @@ namespace MvcVisionSystem.Yolo
                 new ModelAdapterCatalogItem
                 {
                     AdapterKey = "patchcore-anomaly",
+                    ModelEngine = PythonModelSettings.EnginePatchCore,
+                    Tasks = Array.AsReadOnly(new[]
+                    {
+                        new ModelAdapterTaskSpec(LabelingDatasetPurpose.AnomalyDetection, "anomaly", "imagePath", "normal/abnormal + heatmap", "openvisionlab-patchcore-v1", CanTrain: true, CanInfer: true, CanCompare: false)
+                    }),
                     DisplayName = "PatchCore 정상 이미지 학습 이상탐지",
                     AvailabilityText = "로컬 PyTorch 정상 이미지 학습·추론 지원",
                     TaskContractText = "이상탐지 레시피의 정상 이미지만 학습합니다. 이미지 OK/NG 판정과 결함 위치 후보를 함께 보여줍니다.",
@@ -78,6 +112,11 @@ namespace MvcVisionSystem.Yolo
                 new ModelAdapterCatalogItem
                 {
                     AdapterKey = "onnx-inference",
+                    ModelEngine = PythonModelSettings.EngineOnnx,
+                    Tasks = Array.AsReadOnly(new[]
+                    {
+                        new ModelAdapterTaskSpec(LabelingDatasetPurpose.ObjectDetection, "detect", "float32 RGB [1,3,H,W]", "xywh + scores [1,4+C,N]", "ultralytics-yolo-detect", CanTrain: false, CanInfer: true, CanCompare: false)
+                    }),
                     DisplayName = "ONNX 추론",
                     AvailabilityText = "추론 전용",
                     TaskContractText = "현재 이미지·일괄 추론만 지원합니다. 앱에서 ONNX 모델을 학습하는 기능은 없습니다.",
@@ -89,6 +128,8 @@ namespace MvcVisionSystem.Yolo
                 new ModelAdapterCatalogItem
                 {
                     AdapterKey = "yolo11-local",
+                    ModelEngine = PythonModelSettings.EngineYolo11,
+                    Tasks = UltralyticsTasks,
                     DisplayName = "YOLO11",
                     AvailabilityText = "로컬 Ultralytics 객체 탐지·세그멘테이션·이상탐지 실행 환경",
                     TaskContractText = "객체 탐지·세그멘테이션·이미지 단위 이상탐지의 학습·평가·추론과 YOLOv8 비교를 지원합니다.",
@@ -97,7 +138,7 @@ namespace MvcVisionSystem.Yolo
                     EvidenceContractText = "같은 데이터 분할·모델 파일·실행 환경의 결과만 비교하세요.\r\n현재 이상탐지 후보의 신뢰도 0.8 결과는 82/104로 보류 상태이며 검사 모델로 자동 지정하지 않습니다.",
                     NextActionText = "레시피 작업을 확인한 뒤 같은 데이터셋 버전으로 YOLOv8과 학습·평가 결과를 비교하세요."
                 }
-            };
+            });
         }
     }
 }

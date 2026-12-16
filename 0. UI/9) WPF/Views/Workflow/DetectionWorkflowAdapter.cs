@@ -110,6 +110,12 @@ namespace MvcVisionSystem
                 return;
             }
 
+            if (!IsCurrentTrialRuntime(context.SettingsAccessor(), trialModelSettings))
+            {
+                context.AppendLog?.Invoke(OpenVisionLab.OpenVisionLanguageService.T(TrialRuntimeMismatchKey));
+                return;
+            }
+
             string referencePath = string.IsNullOrWhiteSpace(imagePath) ? context.ActiveImagePathProvider() : imagePath;
             bool trackReference = !WorkflowService.IsDetecting;
             if (trackReference) context.BeginInferenceReference?.Invoke(referencePath, trialModelSettings);
@@ -137,6 +143,15 @@ namespace MvcVisionSystem
             string modelCandidateId,
             CancellationToken cancellationToken)
         {
+            if (!IsCurrentTrialRuntime(context.SettingsAccessor(), trialModelSettings))
+            {
+                return new YoloWorkerSmokeTestResult
+                {
+                    ImagePath = imagePath,
+                    Summary = OpenVisionLab.OpenVisionLanguageService.T(TrialRuntimeMismatchKey)
+                };
+            }
+
             string referencePath = string.IsNullOrWhiteSpace(imagePath) ? context.ActiveImagePathProvider() : imagePath;
             context.BeginInferenceReference?.Invoke(referencePath, trialModelSettings);
             try
@@ -157,24 +172,58 @@ namespace MvcVisionSystem
             }
         }
 
+        internal const string TrialUnavailableKey = "WpfInference.Model.TrialUnavailable";
+        private const string TrialRuntimeMismatchKey = "WpfInference.Model.TrialRuntimeMismatch";
+
+        internal static string GetTrialUnavailableReasonKey(PythonModelSettings recipeSettings, WpfModelRegistryHistoryItem candidate)
+        {
+            if (candidate?.CanRunInferenceTrial != true)
+            {
+                return TrialUnavailableKey;
+            }
+
+            return UsesCurrentRuntime(recipeSettings, candidate.ModelEngine, candidate.ProjectRootPath)
+                ? null : TrialRuntimeMismatchKey;
+        }
+
+        internal static bool IsCurrentTrialRuntime(PythonModelSettings recipeSettings, PythonModelSettings trialSettings)
+            => trialSettings != null && UsesCurrentRuntime(recipeSettings, trialSettings.ModelEngine, trialSettings.ProjectRootPath)
+                && RuntimePathsMatch(recipeSettings.PythonExecutablePath, trialSettings.PythonExecutablePath)
+                && (string.IsNullOrWhiteSpace(recipeSettings.ClientScriptPath)
+                    || RuntimePathsMatch(recipeSettings.ClientScriptPath, trialSettings.ClientScriptPath));
+
+        private static bool UsesCurrentRuntime(PythonModelSettings recipeSettings, string modelEngine, string projectRootPath)
+            => recipeSettings != null && !string.IsNullOrWhiteSpace(recipeSettings.ProjectRootPath)
+                && !string.IsNullOrWhiteSpace(projectRootPath)
+                && PythonModelSettings.NormalizeModelEngine(modelEngine) == PythonModelSettings.NormalizeModelEngine(recipeSettings.ModelEngine)
+                && RuntimePathsMatch(recipeSettings.ProjectRootPath, projectRootPath);
+
+        private static bool RuntimePathsMatch(string left, string right)
+            => string.Equals((left ?? string.Empty).Trim().TrimEnd('\\', '/'), (right ?? string.Empty).Trim().TrimEnd('\\', '/'),
+                StringComparison.OrdinalIgnoreCase);
+
         internal static PythonModelSettings CreateTrialModelSettings(
             PythonModelSettings recipeSettings,
             WpfModelRegistryHistoryItem candidate,
             bool includeUnavailableForPresentation = false)
         {
-            if (candidate == null || (!includeUnavailableForPresentation && !candidate.CanRunInferenceTrial))
+            if (candidate == null)
             {
                 return null;
             }
 
-            bool usesCurrentRuntime = recipeSettings != null
-                && string.Equals(PythonModelSettings.NormalizeModelEngine(candidate.ModelEngine), PythonModelSettings.NormalizeModelEngine(recipeSettings.ModelEngine), StringComparison.Ordinal)
-                && string.Equals(candidate.ProjectRootPath?.Trim().TrimEnd('\\', '/'), recipeSettings.ProjectRootPath?.Trim().TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            bool usesCurrentRuntime = UsesCurrentRuntime(recipeSettings, candidate.ModelEngine, candidate.ProjectRootPath);
+            if (!includeUnavailableForPresentation && (!candidate.CanRunInferenceTrial || !usesCurrentRuntime))
+            {
+                return null;
+            }
+
             var settings = new PythonModelSettings
             {
                 PythonExecutablePath = recipeSettings?.PythonExecutablePath ?? string.Empty,
                 ModelEngine = PythonModelSettings.NormalizeModelEngine(candidate.ModelEngine),
-                ProjectRootPath = candidate.ProjectRootPath ?? string.Empty,
+                ProjectRootPath = usesCurrentRuntime && !includeUnavailableForPresentation
+                    ? recipeSettings.ProjectRootPath : candidate.ProjectRootPath ?? string.Empty,
                 ClientScriptPath = usesCurrentRuntime ? recipeSettings.ClientScriptPath ?? string.Empty : string.Empty,
                 WeightsPath = candidate.WeightsPath ?? string.Empty,
                 ImageRootPath = recipeSettings?.ImageRootPath ?? string.Empty,

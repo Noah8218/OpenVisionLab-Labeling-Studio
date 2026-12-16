@@ -1,0 +1,128 @@
+﻿[
+    {
+        "name":  "LICENSE",
+        "size":  11540,
+        "sha256":  "9E5789AA5A38F58AC631BFA89C33FC775336FA2486BAB18CFF0996BF9DDCB234",
+        "version":  null
+    },
+    {
+        "name":  "NOTICE",
+        "size":  229,
+        "sha256":  "BDCE66649DA907B7ACFA14E7E0C1AF87976268E1BC1C6F4829269FEE4E40D34F",
+        "version":  null
+    },
+    {
+        "name":  "OpenCvSharp.Blob.dll",
+        "size":  40960,
+        "sha256":  "E03FE75D2C9D88886384EDBC445C63DA051EE3450286C8D0982FCD9F4BC24D54",
+        "version":  "1.0.0+daa955c6e0263a7ba201404e5aa72f4c1bd144ae"
+    },
+    {
+        "name":  "OpenCvSharp.dll",
+        "size":  862208,
+        "sha256":  "A5C477750EB4321B608F4B9183949915D4A42FE0B5D80CFB8376F5A326FA5F24",
+        "version":  "1.0.0+daa955c6e0263a7ba201404e5aa72f4c1bd144ae"
+    },
+    {
+        "name":  "OpenVisionLab.Compute.dll",
+        "size":  40960,
+        "sha256":  "699667CA6E711B5AD1160F6524B93B6D017E463707E667E1920440A2F190F028",
+        "version":  "3.3.0-rc.1+a550fadeec5b35103d1288743aa6746e4e4a60a2"
+    },
+    {
+        "name":  "OpenVisionLab.Core.dll",
+        "size":  36352,
+        "sha256":  "FFF8EE083A0BA568C9C537EB58B08E8DB10E5DD8E6BC9EC6E22DADF29C61801A",
+        "version":  "3.0.0+8be38403d0d00698431d7ffa4de60a63289672c6"
+    },
+    {
+        "name":  "OpenVisionLab.Localization.dll",
+        "size":  181248,
+        "sha256":  "DD8D9A6430C924800AD348798BF48E8A821A2B34AB65960F9C27821836691040",
+        "version":  "0.9.0-dev.2+d1657ee2a234a313025f25c778342ab876a92ca2"
+    },
+    {
+        "name":  "OpenVisionLab.ThreeD.Core.dll",
+        "size":  1219072,
+        "sha256":  "76D45534560B4E95BC2E816C1DC56520E4774253F66F71626B4B5A5B2B54A222",
+        "version":  "0.9.0-dev.2+d1657ee2a234a313025f25c778342ab876a92ca2"
+    },
+    {
+        "name":  "OpenVisionLab.ThreeD.Data.dll",
+        "size":  439808,
+        "sha256":  "D8C56B72E7493846B2ADBE90A74215471AC6992185281B61DEDA57AC73A33A77",
+        "version":  "0.9.0-dev.2+d1657ee2a234a313025f25c778342ab876a92ca2"
+    },
+    {
+        "name":  "OpenVisionLab.ThreeD.Presentation.dll",
+        "size":  40960,
+        "sha256":  "63566A747DFC8A2D99739BFD3FBD1649B227F5DCFB2ADEC8B0EADB9F16AB6924",
+        "version":  "0.9.0-dev.2+d1657ee2a234a313025f25c778342ab876a92ca2"
+    },
+    {
+        "name":  "OpenVisionLab.ThreeD.Tools.dll",
+        "size":  1064960,
+        "sha256":  "0D5E4A29B3104F22167DD376C9C77947D0E7F4C77F4219FC82471119D00A0485",
+        "version":  "0.9.0-dev.2+d1657ee2a234a313025f25c778342ab876a92ca2"
+    },
+    {
+        "name":  "OpenVisionLab.ThreeD.Viewer.dll",
+        "size":  1366016,
+        "sha256":  "5E64A1ACDF46F0799379DC93E73F37E4F61E342D78225977339EBF593CD83C02",
+        "version":  "0.9.0-dev.2+d1657ee2a234a313025f25c778342ab876a92ca2"
+    },
+    {
+        "name":  "OpenVisionLab.Vision2D.dll",
+        "size":  347648,
+        "sha256":  "3382EC945F9AC570B391BC46C1890C4DF51A3B010FAA2A90E8D09E1A14A64AD7",
+        "version":  "3.0.0+8be38403d0d00698431d7ffa4de60a63289672c6"
+    },
+    {
+        "name":  "OpenVisionLab.Vision3D.dll",
+        "size":  472064,
+        "sha256":  "B5EAAAC04A0D445C5813276B47EA42B5F83AC551DE5F5A71720A3EBE74DA2CF3",
+        "version":  "3.3.0-rc.1+a550fadeec5b35103d1288743aa6746e4e4a60a2"
+    },
+    {
+        "name":  "runtimes/win-x64/native/OpenCvSharpExtern.dll",
+        "size":  53231104,
+        "sha256":  "C9E02A255DD83C9B06CA56EC6F435F15B53A863435238FCC5D8B9082B035F249",
+        "version":  null
+    },
+    {
+        "name":  "SharpGL.dll",
+        "size":  367104,
+        "sha256":  "C6A26C1A97C4023BCA4F06784CB9E9A6EE3FF6BCE5F0ADBA29D2C22BAEEC862C",
+        "version":  "3.1.1.0"
+    },
+    {
+        "name":  "SharpGL.SceneGraph.dll",
+        "size":  136704,
+        "sha256":  "FF300181C3E99E8FD5722F21FE8746F95D1BF49163929EC0364318EBA37F40F2",
+        "version":  "3.1.1.0"
+    },
+    {
+        "name":  "SharpGL.WPF.dll",
+        "size":  27136,
+        "sha256":  "87B461D38743703FF040CA2356CC79DFE8BE3B0505ED17B7C498AD13301A864E",
+        "version":  "3.1.1.0"
+    },
+    {
+        "name":  "THIRD-PARTY-NOTICES.txt",
+        "size":  4732,
+        "sha256":  "2439E848EE3BB27C01AF4C1EEFF890264EED0018217A349A835DE000FF86DCCC",
+        "version":  null
+    },
+    {
+        "name":  "Unofficial.laszip.netstandard.dll",
+        "size":  227840,
+        "sha256":  "9913299F42A1CEC2253172499FCA89E753BB5F0477B705113DEC9CFABA5E8CC6",
+        "version":  "5.6.2+ed85bce04618437bcbee5c68b5a0fbcaffeb6ba8"
+    },
+    {
+        "name":  "VIEWER_DEPENDENCY_ATTRIBUTION.json",
+        "size":  15797,
+        "sha256":  "189175724B07F75ECDE20BBEEDF300F598E51BBD1629767A1FB36D7ECA9718FE",
+        "version":  null
+    }
+]

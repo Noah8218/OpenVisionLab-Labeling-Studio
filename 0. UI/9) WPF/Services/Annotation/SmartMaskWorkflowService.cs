@@ -47,6 +47,7 @@ namespace MvcVisionSystem
         private readonly object syncRoot = new object();
         private readonly MobileSamBoxPromptService mobileSamBoxPromptService;
         private readonly Func<MobileSamBoxPromptRequest, CancellationToken, Task<MobileSamBoxPromptResult>> runPrompt;
+        private readonly MobileSamWorkerSession workerSession = new MobileSamWorkerSession();
         private CancellationTokenSource cancellation;
         private bool isClosed;
         private bool isDisposed;
@@ -57,7 +58,7 @@ namespace MvcVisionSystem
         {
             this.mobileSamBoxPromptService = mobileSamBoxPromptService ?? new MobileSamBoxPromptService();
             this.runPrompt = runPrompt ?? ((request, cancellationToken) =>
-                this.mobileSamBoxPromptService.RunAsync(request, cancellationToken));
+                this.mobileSamBoxPromptService.RunAsync(request, workerSession, cancellationToken));
         }
 
         public bool IsRunning { get; private set; }
@@ -104,6 +105,7 @@ namespace MvcVisionSystem
                 MobileSamBoxPromptResult result = await runPrompt(
                     request.Prompt,
                     currentCancellation.Token).ConfigureAwait(false);
+                currentCancellation.Token.ThrowIfCancellationRequested();
                 return new SmartMaskWorkflowResult(true, false, result, null);
             }
             catch (OperationCanceledException) when (currentCancellation.IsCancellationRequested)
@@ -124,7 +126,10 @@ namespace MvcVisionSystem
         {
             lock (syncRoot)
             {
-                cancellation?.Cancel();
+                if (cancellation != null)
+                    cancellation.Cancel();
+                else
+                    workerSession.Reset();
             }
         }
 
@@ -133,6 +138,8 @@ namespace MvcVisionSystem
             lock (syncRoot)
             {
                 isClosed = true;
+                if (cancellation == null)
+                    workerSession.Dispose();
             }
         }
 
@@ -147,7 +154,10 @@ namespace MvcVisionSystem
 
                 isDisposed = true;
                 isClosed = true;
-                cancellation?.Cancel();
+                if (cancellation != null)
+                    cancellation.Cancel();
+                else
+                    workerSession.Dispose();
                 IsRunning = false;
             }
         }
@@ -160,6 +170,10 @@ namespace MvcVisionSystem
                 {
                     cancellation = null;
                     IsRunning = false;
+                    if (isClosed)
+                        workerSession.Dispose();
+                    else if (currentCancellation.IsCancellationRequested)
+                        workerSession.Reset();
                 }
             }
 

@@ -19,6 +19,7 @@ namespace MvcVisionSystem
 
         private static readonly Action NoOpCommand = () => { };
         private static readonly Action<object> NoOpSelectionCommand = _ => { };
+        private readonly DatasetSetupPathService recipePathService = new DatasetSetupPathService();
         private WpfLearningModeItem selectedDatasetPurposeMode;
         private string recipeName = string.Empty;
         private string productCode = string.Empty;
@@ -182,12 +183,17 @@ namespace MvcVisionSystem
             {
                 if (SetProperty(ref recipeName, value ?? string.Empty))
                 {
-                    if (!string.IsNullOrWhiteSpace(RecipeName) && StatusText == T("WpfDatasetSetup.Error.RecipeNameRequired")) StatusText = string.Empty;
+                    if ((!string.IsNullOrWhiteSpace(RecipeName) && StatusText == T("WpfDatasetSetup.Error.RecipeNameRequired"))
+                        || StatusText == T("WpfDatasetSetup.Error.DuplicateRecipeName"))
+                    {
+                        StatusText = string.Empty;
+                    }
                     OnPropertyChanged(nameof(RecipeNameSummaryText));
                     OnPropertyChanged(nameof(RecipeNamePlaceholderVisibility));
                     if (automaticPathSyncEnabled && !isApplyingAutomaticPathSync)
                     {
                         recipeNameWasEdited = true;
+                        ApplyAutomaticPaths(RecipeName.Trim(), updateRecipeName: false);
                     }
 
                     RefreshPreview();
@@ -415,7 +421,11 @@ namespace MvcVisionSystem
             ExecuteBrowseFolder(
                 T("WpfDatasetSetup.Dialog.RecipeFolder"),
                 OutputRootPath,
-                selectedPath => OutputRootPath = selectedPath);
+                selectedPath =>
+                {
+                    outputRootPathWasEdited = true;
+                    OutputRootPath = selectedPath;
+                });
         }
 
         private void ExecuteBrowseImageRoot()
@@ -517,9 +527,15 @@ namespace MvcVisionSystem
                 return false;
             }
 
-            if (!ProjectRecipeService.IsValidRecipeName(normalizedRecipeName))
+            if (normalizedRecipeName.EndsWith('.') || !ProjectRecipeService.IsValidRecipeName(normalizedRecipeName))
             {
                 error = T("WpfDatasetSetup.Error.InvalidRecipeName");
+                return false;
+            }
+
+            if (!recipePathService.CanUseRecipeNameForNewDataset(normalizedRecipeName, ProjectRecipeService.GetRecipeRootDirectory()))
+            {
+                error = T("WpfDatasetSetup.Error.DuplicateRecipeName");
                 return false;
             }
 
@@ -812,6 +828,7 @@ namespace MvcVisionSystem
         private void SynchronizeUntouchedAutomaticPaths()
         {
             if (!automaticPathSyncEnabled
+                || isApplyingAutomaticPathSync
                 || recipeNameWasEdited
                 || automaticRecipeNameResolver == null
                 || string.IsNullOrWhiteSpace(automaticRecipeName)
@@ -820,12 +837,17 @@ namespace MvcVisionSystem
                 return;
             }
 
-            bool outputRootIsUntouched = !outputRootPathWasEdited
-                && DatasetSetupPathService.PathsEqual(OutputRootPath, automaticOutputRootPath);
             LabelingDatasetPurpose purpose = WpfLearningWorkflowPanelViewModel.ToDatasetPurpose(
                 SelectedDatasetPurposeMode?.Mode ?? WpfLearningMode.ObjectDetection);
             string nextRecipeName = automaticRecipeNameResolver(purpose)?.Trim() ?? string.Empty;
-            if (!ProjectRecipeService.IsValidRecipeName(nextRecipeName))
+            ApplyAutomaticPaths(nextRecipeName, updateRecipeName: true);
+        }
+
+        private void ApplyAutomaticPaths(string nextRecipeName, bool updateRecipeName)
+        {
+            if (nextRecipeName.Length > RecipeNameMaxLength
+                || nextRecipeName.EndsWith('.')
+                || !ProjectRecipeService.IsValidRecipeName(nextRecipeName))
             {
                 return;
             }
@@ -833,13 +855,30 @@ namespace MvcVisionSystem
             isApplyingAutomaticPathSync = true;
             try
             {
-                automaticRecipeName = nextRecipeName;
-                RecipeName = nextRecipeName;
-                if (outputRootIsUntouched && automaticOutputRootResolver != null)
+                if (updateRecipeName)
                 {
-                    automaticOutputRootPath = automaticOutputRootResolver(nextRecipeName)?.Trim() ?? string.Empty;
-                    OutputRootPath = automaticOutputRootPath;
+                    automaticRecipeName = nextRecipeName;
+                    RecipeName = nextRecipeName;
                 }
+
+                if (outputRootPathWasEdited || automaticOutputRootResolver == null
+                    || !DatasetSetupPathService.PathsEqual(OutputRootPath, automaticOutputRootPath))
+                {
+                    return;
+                }
+
+                string nextOutputRootPath;
+                try
+                {
+                    nextOutputRootPath = automaticOutputRootResolver(nextRecipeName)?.Trim() ?? string.Empty;
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    nextOutputRootPath = string.Empty;
+                }
+
+                automaticOutputRootPath = nextOutputRootPath;
+                OutputRootPath = nextOutputRootPath;
             }
             finally
             {

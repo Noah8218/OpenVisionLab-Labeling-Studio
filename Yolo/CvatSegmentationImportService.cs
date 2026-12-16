@@ -38,6 +38,38 @@ namespace MvcVisionSystem.Yolo
                 throw new ArgumentException("Target split must be train, valid, or test.", nameof(targetSplit));
             }
 
+            using ZipArchive archive = ZipFile.OpenRead(archivePath);
+            ZipArchiveEntry annotationEntry = archive.GetEntry("annotations.xml");
+            if (annotationEntry == null)
+            {
+                throw new InvalidDataException("CVAT archive does not contain annotations.xml.");
+            }
+
+            XDocument document;
+            using (Stream annotationStream = annotationEntry.Open())
+            {
+                document = XDocument.Load(annotationStream);
+            }
+
+            IEnumerable<XElement> images = document.Root?.Elements("image") ?? Enumerable.Empty<XElement>();
+            foreach (XElement image in images)
+            {
+                foreach (XElement polygon in image.Elements("polygon"))
+                {
+                    XAttribute rotation = polygon.Attribute("rotation");
+                    if (rotation != null
+                        && (!double.TryParse(rotation.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double angle) || angle != 0))
+                    {
+                        throw new InvalidDataException($"CVAT polygon rotation must be zero for image '{image.Attribute("name")?.Value}'.");
+                    }
+
+                    if (polygon.Attribute("group_id") != null && (!TryReadInt(polygon, "group_id", out int groupId) || groupId != 0))
+                    {
+                        throw new InvalidDataException($"CVAT polygon group_id must be zero for image '{image.Attribute("name")?.Value}'.");
+                    }
+                }
+            }
+
             data.NormalizeOutputPaths();
             data.EnsureYoloOutputDirectories();
 
@@ -50,26 +82,11 @@ namespace MvcVisionSystem.Yolo
             string imageDirectory = Path.Combine(data.OutputRootPath, "data", split, "images");
             Directory.CreateDirectory(imageDirectory);
 
-            using (ZipArchive archive = ZipFile.OpenRead(archivePath))
+            foreach (XElement imageElement in images)
             {
-                ZipArchiveEntry annotationEntry = archive.GetEntry("annotations.xml");
-                if (annotationEntry == null)
+                if (!TryImportImage(data, archive, imageElement, imageDirectory, result))
                 {
-                    throw new InvalidDataException("CVAT archive does not contain annotations.xml.");
-                }
-
-                XDocument document;
-                using (Stream annotationStream = annotationEntry.Open())
-                {
-                    document = XDocument.Load(annotationStream);
-                }
-
-                foreach (XElement imageElement in document.Root?.Elements("image") ?? Enumerable.Empty<XElement>())
-                {
-                    if (!TryImportImage(data, archive, imageElement, imageDirectory, result))
-                    {
-                        result.SkippedImageCount++;
-                    }
+                    result.SkippedImageCount++;
                 }
             }
 

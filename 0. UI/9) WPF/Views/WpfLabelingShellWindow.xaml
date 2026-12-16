@@ -7,7 +7,7 @@
                  xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
                  xmlns:mvvm="clr-namespace:OpenVisionLab.Mvvm.Behaviors;assembly=OpenVisionLab.Mvvm"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-                 Title="OpenVisionLab-Labelling Studio"
+                 Title="OpenVisionLab Labeling Studio"
                  Width="1920"
                  Height="1080"
                  MinWidth="1200"
@@ -1050,10 +1050,13 @@
                          ButtonsForeground="{DynamicResource PrimaryTextBrush}" ButtonsBackground="{DynamicResource ToolbarButtonHoverBrush}">
                 <ui:TitleBar.Style><Style TargetType="ui:TitleBar" BasedOn="{StaticResource {x:Type ui:TitleBar}}">
                     <Setter Property="Height" Value="48" />
-                    <Style.Triggers><DataTrigger Binding="{Binding ShellViewModel.IsStackedWorkflowHeader, ElementName=ShellWindow}" Value="True"><Setter Property="Height" Value="88" /></DataTrigger></Style.Triggers>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShellViewModel.IsStackedWorkflowHeader, ElementName=ShellWindow}" Value="True"><Setter Property="Height" Value="88" /></DataTrigger>
+                        <DataTrigger Binding="{Binding ShellViewModel.IsClassCatalogDialogOpen, ElementName=ShellWindow}" Value="True"><Setter Property="IsHitTestVisible" Value="False" /></DataTrigger>
+                    </Style.Triggers>
                 </Style></ui:TitleBar.Style>
                 <ui:TitleBar.CenterContent>
-                    <Grid HorizontalAlignment="Left">
+                    <Grid HorizontalAlignment="Left" IsEnabled="{Binding C3DReviewViewModel.WorkbenchEnabled}">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="48" />
                             <RowDefinition><RowDefinition.Style><Style TargetType="RowDefinition">
@@ -1064,11 +1067,10 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <Grid Grid.Column="0" Margin="12,0,8,0" VerticalAlignment="Center">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Width="26" Height="26" CornerRadius="6" Margin="0,0,8,0">
-                            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#2F6FE0" Offset="0" /><GradientStop Color="#6AA0FF" Offset="1" /></LinearGradientBrush></Border.Background>
-                            <TextBlock Text="OV" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <TextBlock x:Name="ShellProductNameText" Grid.Column="1" Text="OpenVisionLab-Labelling Studio" MinWidth="180" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.AutomationId="ShellProductNameText" />
+                        <Image x:Name="ShellProductIcon" Grid.Column="0" Width="26" Height="26" Margin="0,0,8,0"
+                               Source="/OpenVisionLab.LabelingStudio;component/LabelingStudioTag.png"
+                               RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False" />
+                        <TextBlock x:Name="ShellProductNameText" Grid.Column="1" Text="OpenVisionLab Labeling Studio" MinWidth="180" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.AutomationId="ShellProductNameText" />
                         <Button x:Name="ChangeDatasetButton" Grid.Column="2" Height="30" MinHeight="30" Padding="6,5" Style="{StaticResource RecipeQuietButtonStyle}"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True" Command="{Binding MenuViewModel.HomeCommand}"
                                 AutomationProperties.AutomationId="ChangeDatasetButton" Content="{Binding LanguageViewModel[WpfShell.Header.Recipes]}" />
@@ -1249,7 +1251,8 @@
                     </Grid>
                 </ui:TitleBar.CenterContent>
                 <ui:TitleBar.TrailingContent>
-                    <StackPanel Orientation="Horizontal" Margin="14,0,10,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <StackPanel Orientation="Horizontal" Margin="14,0,10,0" shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                IsEnabled="{Binding C3DReviewViewModel.WorkbenchEnabled}">
                         <StackPanel.Style><Style TargetType="StackPanel">
                             <Setter Property="VerticalAlignment" Value="Center" />
                             <Style.Triggers><DataTrigger Binding="{Binding ShellViewModel.IsStackedWorkflowHeader, ElementName=ShellWindow}" Value="True"><Setter Property="VerticalAlignment" Value="Top" /><Setter Property="Height" Value="48" /></DataTrigger></Style.Triggers>
@@ -1291,12 +1294,15 @@
                                 </Border.Style>
                                 <TextBlock x:Name="WorkflowAnnotationSaveStatusText"
                                            AutomationProperties.AutomationId="AnnotationSaveStatusText"
-                                           Text="{Binding StatusBarViewModel.AnnotationSaveBadgeText}"
                                            FontFamily="{DynamicResource UiFontFamily}" FontSize="12" FontWeight="Normal" LineHeight="17.4" LineStackingStrategy="BlockLineHeight">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
                                             <Setter Property="Foreground" Value="#F6D18D" />
+                                            <Setter Property="Text" Value="{Binding StatusBarViewModel.AnnotationSaveBadgeText}" />
                                             <Style.Triggers>
+                                                <DataTrigger Binding="{Binding C3DReviewViewModel.IsPointCloudActive}" Value="True">
+                                                    <Setter Property="Text" Value="{Binding StatusBarViewModel.AnnotationSaveBadgeText, StringFormat='2D {0}'}" />
+                                                </DataTrigger>
                                                 <DataTrigger Binding="{Binding StatusBarViewModel.AnnotationSaveBadgeKey}" Value="Saved">
                                                     <Setter Property="Foreground" Value="#9BE8C4" />
                                                 </DataTrigger>
@@ -1367,7 +1373,8 @@
             </ui:TitleBar>
         </Grid>
 
-        <Grid x:Name="ShellStatusBar" DockPanel.Dock="Bottom" Height="26" Background="{DynamicResource StatusBarBrush}" TextElement.FontSize="12">
+        <Grid x:Name="ShellStatusBar" DockPanel.Dock="Bottom" Height="26"
+              IsEnabled="{Binding C3DReviewViewModel.WorkbenchEnabled}" Background="{DynamicResource StatusBarBrush}" TextElement.FontSize="12">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="380" /></Grid.ColumnDefinitions>
             <local:WpfStatusBarPanel x:Name="StatusBarPanelControl">
                 <local:WpfStatusBarPanel.Style><Style TargetType="local:WpfStatusBarPanel"><Style.Triggers><DataTrigger Binding="{Binding DataContext.ShellViewModel.IsRecipeLibraryVisible, ElementName=ShellStatusBar}" Value="True"><Setter Property="Grid.ColumnSpan" Value="2" /></DataTrigger></Style.Triggers></Style></local:WpfStatusBarPanel.Style>
@@ -1392,11 +1399,46 @@
             </Border>
         </Grid>
 
-        <Border x:Name="ModelErrorReviewReturnBar" DockPanel.Dock="Top" Padding="12,7" Background="{DynamicResource PanelBrush}"
-                Visibility="{Binding ExistingCandidateReviewViewModel.IsModelErrorReviewActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+        <Border x:Name="ModelErrorReviewReturnBar" DockPanel.Dock="Top" Padding="12,7" Background="{DynamicResource PanelBrush}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ExistingCandidateReviewViewModel.IsModelErrorReviewActive}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding ModelComparisonWorkspaceViewModel.IsLabelReviewActive}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
             <DockPanel>
-                <ui:Button DockPanel.Dock="Right" x:Name="ModelErrorReviewReturnButton" AutomationProperties.AutomationId="ModelErrorReviewReturnButton" Style="{StaticResource WpfUiToolbarButtonStyle}" Command="{Binding ExistingCandidateReviewViewModel.ReturnToModelComparisonCommand}" Content="{Binding LanguageViewModel[WpfTraining.Comparison.Return]}" Margin="8,0,0,0" />
-                <TextBlock Text="{Binding LanguageViewModel[WpfTraining.Comparison.ReviewActive]}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <ui:Button DockPanel.Dock="Right" x:Name="ModelErrorReviewReturnButton" AutomationProperties.AutomationId="ModelErrorReviewReturnButton"
+                           Content="{Binding LanguageViewModel[WpfTraining.Comparison.Return]}" Margin="8,0,0,0">
+                    <ui:Button.Style>
+                        <Style TargetType="ui:Button" BasedOn="{StaticResource WpfUiToolbarButtonStyle}">
+                            <Setter Property="Command" Value="{Binding ExistingCandidateReviewViewModel.ReturnToModelComparisonCommand}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ModelComparisonWorkspaceViewModel.IsLabelReviewActive}" Value="True">
+                                    <Setter Property="Command" Value="{Binding ModelComparisonWorkspaceViewModel.ReturnFromLabelReviewCommand}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ui:Button.Style>
+                </ui:Button>
+                <TextBlock Foreground="{DynamicResource PrimaryTextBrush}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="{Binding LanguageViewModel[WpfTraining.Comparison.ReviewActive]}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ModelComparisonWorkspaceViewModel.IsLabelReviewActive}" Value="True">
+                                    <Setter Property="Text" Value="{Binding ModelComparisonWorkspaceViewModel.LabelReviewText}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
             </DockPanel>
         </Border>
         <Grid x:Name="WorkspaceContentHost"
@@ -1513,6 +1555,7 @@
             </Grid.RowDefinitions>
 
             <local:WpfImageQueuePanel x:Name="ImageQueuePanelControl"
+                                      IsEnabled="{Binding DataContext.C3DReviewViewModel.WorkbenchEnabled, ElementName=ShellWindow}"
                                       Grid.Column="{Binding ShellViewModel.ImageQueueColumn, ElementName=ShellWindow}"
                                       Grid.RowSpan="3"
                                       FlowDirection="LeftToRight"
@@ -1535,11 +1578,32 @@
                 <local:WpfCanvasPanel.Style><Style TargetType="local:WpfCanvasPanel">
                     <Setter Property="Visibility" Value="Collapsed" />
                     <Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding DataContext.C3DReviewViewModel.WorkbenchEnabled, ElementName=ShellWindow}" Value="True" />
                         <Condition Binding="{Binding ShellViewModel.IsCanvasWorkspaceVisible, ElementName=ShellWindow}" Value="True" />
                         <Condition Binding="{Binding ImageQueueViewModel.IsAnomalyGridActive, ElementName=ShellWindow}" Value="False" />
                     </MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible" /></MultiDataTrigger></Style.Triggers>
                 </Style></local:WpfCanvasPanel.Style>
             </local:WpfCanvasPanel>
+            <local:C3DReviewPanel x:Name="C3DReviewPanelControl" Grid.Column="2" FlowDirection="LeftToRight"
+                                  AutomationProperties.AutomationId="C3DReviewPanel"
+                                  DataContext="{Binding C3DReviewViewModel}"
+                                  Visibility="{Binding Is3DActive, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
+                <local:C3DReviewPanel.Style>
+                    <Style TargetType="local:C3DReviewPanel">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding [WpfC3D.Title], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsPointCloudActive}" Value="True">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding [WpfPointCloud.Title], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </local:C3DReviewPanel.Style>
+            </local:C3DReviewPanel>
+            <local:ImageShapePanel x:Name="ImageShapePanelControl" Grid.Column="2" FlowDirection="LeftToRight"
+                                   AutomationProperties.AutomationId="ImageShapePanel"
+                                   AutomationProperties.Name="{Binding [WpfImageShape.Title], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                   DataContext="{Binding C3DReviewViewModel.Shapes.Session}"
+                                   Visibility="{Binding DataContext.C3DReviewViewModel.Shapes.IsActive, ElementName=ShellWindow, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}" />
 
             <Grid x:Name="AnomalyGridWorkspace" Grid.Column="2" FlowDirection="LeftToRight"
                   DataContext="{Binding ImageQueueViewModel, ElementName=ShellWindow}" Background="#0E1116"
@@ -1685,7 +1749,6 @@
                           ResizeDirection="Columns"
                           ResizeBehavior="PreviousAndNext"
                           ShowsPreview="True"
-                          IsEnabled="{Binding ShellViewModel.IsRightWorkflowDockExpanded, ElementName=ShellWindow}"
                           Visibility="{Binding ShellViewModel.IsWorkspaceSplitterVisible, ElementName=ShellWindow, Converter={StaticResource BooleanToVisibilityConverter}}"
                           mvvm:EventCommandBehavior.EventName="DragCompleted"
                           mvvm:EventCommandBehavior.Command="{Binding ShellViewModel.WorkflowPaneResizeCommand, ElementName=ShellWindow}"
@@ -1693,7 +1756,11 @@
                 <GridSplitter.Style>
                     <Style TargetType="GridSplitter">
                         <Setter Property="Background" Value="{DynamicResource BorderBrushDark}"/>
+                        <Setter Property="IsEnabled" Value="{Binding ShellViewModel.IsRightWorkflowDockExpanded, ElementName=ShellWindow}" />
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding DataContext.C3DReviewViewModel.WorkbenchEnabled, ElementName=ShellWindow}" Value="False">
+                                <Setter Property="IsEnabled" Value="False" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding ShellViewModel.IsDatasetStageActive}" Value="True">
                                 <Setter Property="Template" Value="{DynamicResource DatasetSplitterTemplate}"/>
                             </DataTrigger>
@@ -1709,6 +1776,7 @@
             </GridSplitter>
 
             <GridSplitter x:Name="RightWorkspaceSplitter"
+                          IsEnabled="{Binding C3DReviewViewModel.WorkbenchEnabled}"
                           Grid.Column="3"
                           FlowDirection="LeftToRight"
                           AutomationProperties.AutomationId="RightWorkspaceSplitter"
@@ -1742,6 +1810,7 @@
             </GridSplitter>
 
             <Border x:Name="RightWorkflowDockPanel"
+                    IsEnabled="{Binding C3DReviewViewModel.WorkbenchEnabled}"
                     Grid.Column="{Binding ShellViewModel.RightWorkflowDockColumn, ElementName=ShellWindow}" Margin="0"
                     FlowDirection="LeftToRight"
                     AutomationProperties.AutomationId="RightWorkflowDockPanel"
@@ -3783,7 +3852,18 @@
                             </Button></Grid><TextBlock FontSize="12" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" Foreground="{DynamicResource RecipeDisabledTextBrush}" Margin="0,8,0,0"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding ShellViewModel.IsLabelingStageActive, ElementName=ShellWindow}" Value="True"/><Condition Binding="{Binding ImageQueueViewModel.IsAnomalyImageReviewMode, ElementName=ShellWindow}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style><Run><Run.Style><Style TargetType="Run"><Setter Property="Text" Value="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfAnomalyGrid.Unreviewed], Mode=OneWay}"/><Style.Triggers><DataTrigger Binding="{Binding ImageQueueViewModel.ActiveQueueItem.AnomalyReviewState, ElementName=ShellWindow}" Value="Normal"><Setter Property="Text" Value="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfAnomalyLabeling.Saved], Mode=OneWay}"/></DataTrigger><DataTrigger Binding="{Binding ImageQueueViewModel.ActiveQueueItem.AnomalyReviewState, ElementName=ShellWindow}" Value="Abnormal"><Setter Property="Text" Value="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfAnomalyLabeling.Saved], Mode=OneWay}"/></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow}" Value="Dirty"><Setter Property="Text" Value="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfAnomalyLabeling.UnsavedLocation], Mode=OneWay}"/></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow}" Value="SaveError"><Setter Property="Text" Value="{Binding CanvasPanelViewModel.AnnotationSaveStatusTitleText, ElementName=ShellWindow, Mode=OneWay}"/><Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow}" Value="LoadError"><Setter Property="Text" Value="{Binding CanvasPanelViewModel.AnnotationSaveStatusTitleText, ElementName=ShellWindow, Mode=OneWay}"/><Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/></DataTrigger></Style.Triggers></Style></Run.Style></Run><Run Text=" · "/><Run Text="{Binding ImageQueueViewModel.LabelingRemainingText, ElementName=ShellWindow, Mode=OneWay}"/></TextBlock>
                                 <TextBlock x:Name="LabelingNormalFooterStatusText" FontSize="12" FontWeight="Normal" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" Foreground="{DynamicResource RecipeDisabledTextBrush}" Margin="0,8,0,0" ToolTip="{Binding CanvasPanelViewModel.AnnotationSaveStatusDetailText, ElementName=ShellWindow, Mode=OneWay}">
                                     <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding ObjectReviewViewModel.IsLabelingModeActive, ElementName=ShellWindow, Mode=OneWay}" Value="True" /><Condition Binding="{Binding ImageQueueViewModel.IsAnomalyImageReviewMode, ElementName=ShellWindow, Mode=OneWay}" Value="False" /></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible" /></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
-                                    <Run><Run.Style><Style TargetType="Run"><Setter Property="Text" Value="{Binding CanvasPanelViewModel.AnnotationSaveStatusTitleText, ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /><Style.Triggers><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="Unlabeled"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfReview.Status.Unworked], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="Waiting"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfCanvas.Save.StatusWaiting], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="SaveError"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfShell.SaveBadge.SaveError], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="LoadError"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfShell.SaveBadge.LoadError], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="Saved"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfAnomalyLabeling.Saved], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="NoObjectSaved"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfAnomalyLabeling.Saved], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="Dirty"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfLabeling.Footer.Unsaved], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger></Style.Triggers></Style></Run.Style></Run><Run Text=" · " /><Run Text="{Binding ImageQueueViewModel.LabelingRemainingText, ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" />
+                                    <Run><Run.Style><Style TargetType="Run"><Setter Property="Text" Value="{Binding CanvasPanelViewModel.AnnotationSaveStatusTitleText, ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /><Style.Triggers><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="Unlabeled"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfReview.Status.Unworked], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="Waiting"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfCanvas.Save.StatusWaiting], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="SaveError"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfShell.SaveBadge.SaveError], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="LoadError"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfShell.SaveBadge.LoadError], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="Saved"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfAnomalyLabeling.Saved], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="NoObjectSaved"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfAnomalyLabeling.Saved], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger><DataTrigger Binding="{Binding CanvasPanelViewModel.AnnotationSaveStatusKey, ElementName=ShellWindow, Mode=OneWay}" Value="Dirty"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfLabeling.Footer.Unsaved], ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" /></DataTrigger></Style.Triggers></Style></Run.Style></Run><Run Text=" · " /><Run>
+                                        <Run.Style>
+                                            <Style TargetType="Run">
+                                                <Setter Property="Text" Value="{Binding CanvasPanelViewModel.SaveAndNextStatusText, ElementName=ShellWindow, Mode=OneWay}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CanvasPanelViewModel.SaveAndNextStatusText, ElementName=ShellWindow, Mode=OneWay}" Value="{x:Null}">
+                                                        <Setter Property="Text" Value="{Binding ImageQueueViewModel.LabelingRemainingText, ElementName=ShellWindow, Mode=OneWay, Converter={StaticResource ShellGuidanceWordBoundaryConverter}}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Run.Style>
+                                    </Run>
                                 </TextBlock>
                                 <ui:Button x:Name="LabelingFooterMarkReviewedButton" Visibility="Collapsed"
                                                Style="{StaticResource WpfUiToolbarButtonStyle}" Margin="4,0,0,0"
@@ -3962,6 +4042,7 @@
             </Border>
 
             <local:WpfShellLogPanel x:Name="ShellLogPanelControl"
+                                    IsEnabled="{Binding DataContext.C3DReviewViewModel.WorkbenchEnabled, ElementName=ShellWindow}"
                                     Grid.Column="0"
                                     Grid.ColumnSpan="3"
                                     Grid.Row="2" ><local:WpfShellLogPanel.Style><Style TargetType="local:WpfShellLogPanel"><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding ShellViewModel.IsLabelingStageActive, ElementName=ShellWindow}" Value="True" /><Condition Binding="{Binding ShellLogViewModel.IsLogPaneExpanded, ElementName=ShellWindow}" Value="False" /></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Collapsed" /></MultiDataTrigger><DataTrigger Binding="{Binding ShellViewModel.IsInferenceStageActive, ElementName=ShellWindow}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></local:WpfShellLogPanel.Style></local:WpfShellLogPanel>
@@ -4352,6 +4433,24 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                    <Grid Margin="0,0,0,8" Visibility="{Binding HasLossTargets, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="OperationsExchangeLossTargets" ItemsSource="{Binding LossTargets}"
+                                                  SelectedItem="{Binding SelectedLossTarget, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
+                                                  Style="{StaticResource ShellDatasetComboStyle}" MinHeight="30" Height="Auto" FontSize="12" Padding="8,5"
+                                                  AutomationProperties.Name="{Binding [WpfDatasetInterchange.LossTarget.Label], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                                  ToolTip="{Binding SelectedLossTarget.DisplayText}">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding DisplayText}" FontSize="12" TextWrapping="Wrap" MaxWidth="390"
+                                                               ToolTip="{Binding DisplayText}" AutomationProperties.Name="{Binding DisplayText}" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <Button x:Name="OperationsExchangeOpenLossTarget" Grid.Column="1" Margin="8,0,0,0" Padding="10,5" MinHeight="30"
+                                                Style="{StaticResource RecipeSecondaryButtonStyle}" Command="{Binding OpenLossTargetCommand}" VerticalAlignment="Center"
+                                                Content="{Binding [WpfDatasetInterchange.LossTarget.Open], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                                    </Grid>
                                     <CheckBox x:Name="OperationsExchangeLossConfirmation" Style="{StaticResource ShellDatasetLossConfirmationStyle}" IsChecked="{Binding ConfirmLossyExport, Mode=TwoWay}"
                                               Visibility="{Binding RequiresLossWarningConfirmation, Converter={StaticResource BooleanToVisibilityConverter}}"
                                               Margin="0,12,0,0">

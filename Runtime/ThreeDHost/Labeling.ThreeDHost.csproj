@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ViewerPath>$(MSBuildThisFileDirectory)..\..\dll\ThreeDViewer</ViewerPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="..\..\1. Core\Dataset\C3DHeightGridInput.cs" Link="C3DHeightGridInput.cs" />
+    <ViewerBinary Include="$(ViewerPath)\*.dll" Exclude="$(ViewerPath)\Labeling.ThreeDHost.dll" />
+    <Reference Include="@(ViewerBinary)" HintPath="%(ViewerBinary.Identity)" Private="true" />
+    <Content Include="$(ViewerPath)\runtimes\**\*" Link="runtimes\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

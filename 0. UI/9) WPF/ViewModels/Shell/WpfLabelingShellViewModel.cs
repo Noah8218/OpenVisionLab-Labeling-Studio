@@ -36,6 +36,7 @@ namespace MvcVisionSystem
         private Func<bool> inferenceRunStateProvider;
         private Action inferencePurposeChanged;
         private Action inferenceModelSelectionChanged;
+        private Func<WpfModelRegistryHistoryItem, string> trialUnavailableReasonKeyProvider;
         private Action runCurrentInferenceTarget;
         private Action runVisibleInferenceTarget;
         private Action runUnexecutedInferenceTarget;
@@ -59,7 +60,7 @@ namespace MvcVisionSystem
         private InferenceResultSummary inferenceSummary = InferenceResultSummary.Empty;
         private IReadOnlyList<WpfCandidateReviewListItem> inferencePredictionListItems = Array.Empty<WpfCandidateReviewListItem>();
         private Func<IReadOnlyList<WpfClassCatalogListItem>> inferenceClassCatalogProvider;
-        private Func<InferenceResultReviewEntry, double, bool> sendInferenceResultToLabeling;
+        private Func<InferenceResultReviewEntry, double, int?> sendInferenceResultToLabeling;
         private bool sendingInferenceResultToLabeling;
         private ICommand sendInferenceResultsToLabelingCommand = new RelayCommand(NoOpCommand, () => false);
         private Func<string, string> exportInferenceResults;
@@ -365,7 +366,7 @@ namespace MvcVisionSystem
         public string InferenceVisiblePredictionCountText => string.Format(CultureInfo.CurrentCulture, T("WpfInference.VisibleResults"), InferencePredictions.Count, inferenceReviewContext.DisplayConfidence.ToString("0.00", CultureInfo.CurrentCulture));
         public string InferencePanelTitleText => T("WpfInference.Workspace.Results");
         public bool IsInferenceResultReadOnly => IsInferenceInspectionOnly || DisplayedInferenceResult?.Result?.Source?.ResultOnly == true && !(IsLabelingStageActive && inferenceReviewContext.LabelingTransferEntry != null);
-        public bool CanReviewInferenceResult => IsInferenceControlsVisible && !inferenceReviewContext.IsBusy && !inferenceReviewContext.IsClosing && !inferenceReviewContext.HasUnsavedLabels && !inferenceReviewContext.HasPendingCandidates && !inferenceReviewContext.IsComparisonEvidence && !(IsLabelingStageActive && inferenceReviewContext.LabelingTransferEntry != null);
+        public bool CanReviewInferenceResult => CanReviewInferenceResultInContext(inferenceReviewContext);
         public bool CanMarkInferenceResultSeen => CanReviewInferenceResult && HasDisplayedInferenceResult && DisplayedInferenceResult?.Seen != true;
         public bool CanMoveToNextInferenceResult => CanReviewInferenceResult && HasDisplayedInferenceResult;
         public bool CanShowInferenceResults => CanReviewInferenceResult && inferenceResultReview.ResultPaths.Count > 0;
@@ -497,8 +498,8 @@ namespace MvcVisionSystem
 
         public bool CanChangeInferencePurpose => inferenceRunStateProvider?.Invoke() != true;
 
-        public string InferenceRunTargetToolTipText => !IsInferenceModelSelectionReady
-            ? OpenVisionLanguageService.T("WpfInference.Model.TrialUnavailable")
+        public string InferenceRunTargetToolTipText => TrialUnavailableReasonKey is string reason
+            ? OpenVisionLanguageService.T(reason)
             : !canRunInferenceTarget
                 ? inferenceRunTargetUnavailableHint
                 : OpenVisionLanguageService.T(inferenceTargetIndex switch
@@ -545,10 +546,23 @@ namespace MvcVisionSystem
             }
         }
 
-        public bool IsInferenceModelSelectionReady
-            => SelectedInferenceModelHistoryItem == null
-                || SelectedInferenceModelHistoryItem.IsCurrentInspectionModel
-                || SelectedInferenceModelHistoryItem.CanRunInferenceTrial;
+        public bool IsInferenceModelSelectionReady => TrialUnavailableReasonKey == null;
+
+        private string TrialUnavailableReasonKey
+        {
+            get
+            {
+                WpfModelRegistryHistoryItem selected = SelectedInferenceModelHistoryItem;
+                if (selected == null || selected.IsCurrentInspectionModel)
+                {
+                    return null;
+                }
+
+                return selected.CanRunInferenceTrial
+                    ? trialUnavailableReasonKeyProvider?.Invoke(selected)
+                    : "WpfInference.Model.TrialUnavailable";
+            }
+        }
 
         public WpfModelRegistryHistoryItem SelectedInferenceModelHistoryItem
         {
@@ -1754,8 +1768,10 @@ namespace MvcVisionSystem
             Action onPurposeChanged,
             Action onModelSelectionChanged = null,
             Action runUnexecutedTarget = null,
-            Func<bool> canRunUnexecutedTarget = null)
+            Func<bool> canRunUnexecutedTarget = null,
+            Func<WpfModelRegistryHistoryItem, string> getTrialUnavailableReasonKey = null)
         {
+            trialUnavailableReasonKeyProvider = getTrialUnavailableReasonKey;
             runCurrentInferenceTarget = runCurrentTarget;
             runVisibleInferenceTarget = runVisibleTarget;
             canRunCurrentInferenceTarget = canRunCurrentTarget;
@@ -1786,7 +1802,7 @@ namespace MvcVisionSystem
             Action<YoloWorkerSmokeCandidate> selectPrediction = null,
             Func<YoloWorkerSmokeCandidate> selectedPredictionProvider = null,
             Func<IReadOnlyList<WpfClassCatalogListItem>> classCatalogProvider = null,
-            Func<InferenceResultReviewEntry, double, bool> sendResultToLabeling = null,
+            Func<InferenceResultReviewEntry, double, int?> sendResultToLabeling = null,
             Func<string, string> exportResults = null,
             Func<Func<string>, string> exportDeferredResults = null)
         {
@@ -1937,21 +1953,51 @@ namespace MvcVisionSystem
             finally { exportingInferenceResults = false; RefreshInferenceResultPresentation(); }
         }
 
+        internal bool IsCurrentInferenceTransferResult(InferenceResultReviewEntry entry, string recipeIdentity)
+        {
+            InferenceResultReviewContext current = inferenceReviewContextProvider?.Invoke() ?? inferenceReviewContext;
+            InferenceResultSource source = entry.Result.Source;
+            PythonModelSettings selectedModel = current.NextSettings;
+            return CanReviewInferenceResult && CanReviewInferenceResultInContext(current)
+                && string.Equals(recipeIdentity, current.RecipeIdentity, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(recipeIdentity, inferenceResultReview.ScopeIdentity, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(source.ImagePath, current.ImagePath, StringComparison.OrdinalIgnoreCase)
+                && ReferenceEquals(entry.Result, DisplayedInferenceResult?.Result)
+                && selectedModel != null
+                && string.Equals(PythonModelSettings.NormalizeModelEngine(source.ModelEngine), PythonModelSettings.NormalizeModelEngine(selectedModel.ModelEngine), StringComparison.OrdinalIgnoreCase)
+                && string.Equals(source.WeightsPath?.Trim() ?? string.Empty, selectedModel.WeightsPath?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(source.ProjectRootPath?.Trim() ?? string.Empty, selectedModel.ProjectRootPath?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool CanReviewInferenceResultInContext(InferenceResultReviewContext current)
+            => IsInferenceControlsVisible && !current.IsBusy && !current.IsClosing && !current.HasUnsavedLabels
+                && !current.HasPendingCandidates && !current.IsComparisonEvidence && !(IsLabelingStageActive && current.LabelingTransferEntry != null);
+
+        internal static string BuildInferenceTransferMessage(int? count)
+            => count switch
+            {
+                0 => T("WpfInference.Transfer.Empty"),
+                int copied => string.Format(CultureInfo.CurrentCulture, T("WpfInference.Transfer.Done"), copied),
+                _ => T("WpfInference.Transfer.Blocked")
+            };
+
         private void ExecuteSendInferenceResultsToLabeling()
         {
             RefreshInferenceResultPresentation();
             if (!CanSendInferenceResultsToLabeling) return;
             InferenceResultReviewEntry entry = DisplayedInferenceResult;
             double confidence = inferenceReviewContext.DisplayConfidence;
-            int count = InferencePredictions.Count;
+            int? count;
             sendingInferenceResultToLabeling = true;
             try
             {
-                inferenceNavigationMessage = sendInferenceResultToLabeling?.Invoke(entry, confidence) == true
-                    ? string.Format(CultureInfo.CurrentCulture, OpenVisionLanguageService.T("WpfInference.Transfer.Done"), count)
-                    : OpenVisionLanguageService.T("WpfInference.Transfer.Blocked");
+                count = sendInferenceResultToLabeling?.Invoke(entry, confidence);
             }
             finally { sendingInferenceResultToLabeling = false; RefreshInferenceResultPresentation(); }
+            inferenceNavigationMessage = count == null && !ReferenceEquals(entry.Result, DisplayedInferenceResult?.Result)
+                ? T("WpfInference.Transfer.Changed")
+                : BuildInferenceTransferMessage(count);
+            OnPropertyChanged(nameof(InferenceResultReviewText));
         }
 
         private void ExecuteMarkInferenceResultSeen()
@@ -2050,6 +2096,8 @@ namespace MvcVisionSystem
 
         private void RefreshInferenceTargetCommandState()
         {
+            OnPropertyChanged(nameof(IsInferenceModelSelectionReady));
+            OnPropertyChanged(nameof(IsInferenceTargetEnabled));
             OnPropertyChanged(nameof(CanRunInferenceTarget));
             OnPropertyChanged(nameof(InferenceRunTargetToolTipText));
             if (RunInferenceTargetCommand is RelayCommand command)

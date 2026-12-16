@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace MvcVisionSystem
@@ -24,7 +25,35 @@ namespace MvcVisionSystem
             string recipeDirectory,
             string datasetRootPath,
             string archivePath)
+            => ExportCore(recipeName, recipeDirectory, datasetRootPath, archivePath, omittedWeightsSha256: null);
+
+        public WpfProjectArchiveExportResult ExportWithoutWeights(
+            string recipeName,
+            string recipeDirectory,
+            string datasetRootPath,
+            string archivePath,
+            string expectedWeightsSha256)
         {
+            string pin = RequireSha256(expectedWeightsSha256);
+            return ExportCore(recipeName, recipeDirectory, datasetRootPath, archivePath, pin);
+        }
+
+        public string VerifyReconnectWeights(string candidatePath, string expectedWeightsSha256)
+        {
+            string pin = RequireSha256(expectedWeightsSha256);
+            string path = RequireLocalWeightsPath(candidatePath);
+            using FileStream verified = OpenPinnedWeights(path, pin);
+            return path;
+        }
+
+        private WpfProjectArchiveExportResult ExportCore(
+            string recipeName,
+            string recipeDirectory,
+            string datasetRootPath,
+            string archivePath,
+            string omittedWeightsSha256)
+        {
+            bool omitWeights = omittedWeightsSha256 != null;
             string normalizedRecipeName = NormalizeRecipeName(recipeName);
             string normalizedRecipeDirectory = RequireExistingDirectory(recipeDirectory, "Recipe directory");
             string normalizedDatasetRoot = RequireExistingDirectory(datasetRootPath, "Dataset root");
@@ -32,12 +61,18 @@ namespace MvcVisionSystem
             EnsurePathOutside(normalizedArchivePath, normalizedRecipeDirectory, "Archive path must be outside the Recipe directory.");
             EnsurePathOutside(normalizedArchivePath, normalizedDatasetRoot, "Archive path must be outside the dataset directory.");
 
+            if (omitWeights && File.Exists(normalizedArchivePath))
+            {
+                throw new IOException("A project transfer archive already exists at the selected path.");
+            }
+
             string configPath = Path.Combine(normalizedRecipeDirectory, "VISION.xml");
             if (!File.Exists(configPath))
             {
                 throw new InvalidDataException("The Recipe does not contain VISION.xml.");
             }
 
+            using FileStream savedConfig = omitWeights ? File.OpenRead(configPath) : null;
             LabelingProjectData data = SerializeHelper.FromXmlFile<LabelingProjectData>(configPath)
                 ?? throw new InvalidDataException("VISION.xml could not be read.");
             string configuredDatasetRoot = Path.GetFullPath(data.OutputRootPath);
@@ -45,6 +80,12 @@ namespace MvcVisionSystem
             {
                 throw new InvalidDataException("VISION.xml does not point to the selected dataset root.");
             }
+
+            string omittedWeightsPath = omitWeights
+                ? RequireLocalWeightsPath(data.ProjectSettings?.PythonModel?.WeightsPath)
+                : null;
+            using FileStream pinnedWeights = omitWeights ? OpenPinnedWeights(omittedWeightsPath, omittedWeightsSha256) : null;
+            byte[] transferConfig = omitWeights ? BuildTransferConfig(savedConfig) : null;
 
             var sources = new List<ArchiveSourceFile>();
             AddDirectoryFiles(sources, normalizedRecipeDirectory, "recipe", "recipe");
@@ -54,10 +95,19 @@ namespace MvcVisionSystem
                 throw new InvalidDataException($"Project archive file count must be between 1 and {MaximumEntryCount:N0}.");
             }
 
-            List<WpfProjectArchiveFileRecord> records = sources
-                .Select(source => BuildRecord(source))
-                .OrderBy(record => record.EntryName, StringComparer.Ordinal)
+            var archiveFiles = sources
+                .Select(source => (Source: source, Record: BuildRecord(source)))
+                .Where(file => !omitWeights || IncludeTransferFile(file.Source, file.Record, omittedWeightsSha256))
+                .OrderBy(file => file.Record.EntryName, StringComparer.Ordinal)
                 .ToList();
+            List<WpfProjectArchiveFileRecord> records = archiveFiles.Select(file => file.Record).ToList();
+            if (omitWeights)
+            {
+                WpfProjectArchiveFileRecord configRecord = records.Single(file => IsRecipeConfigEntry(file.EntryName));
+                using var configStream = new MemoryStream(transferConfig, writable: false);
+                configRecord.Length = configStream.Length;
+                configRecord.Sha256 = HashingService.ComputeStreamSha256(configStream, lowerCase: true);
+            }
             long totalBytes = checked(records.Sum(record => record.Length));
             if (totalBytes > MaximumUncompressedBytes)
             {
@@ -81,7 +131,7 @@ namespace MvcVisionSystem
                     .Where(item => !string.IsNullOrWhiteSpace(item))
                     .ToList() ?? new List<string>(),
                 Files = records,
-                ExternalReferences = BuildExternalReferences(data, normalizedDatasetRoot)
+                ExternalReferences = BuildExternalReferences(data, normalizedDatasetRoot, omittedWeightsPath)
             };
 
             string parentPath = Path.GetDirectoryName(normalizedArchivePath)
@@ -97,14 +147,24 @@ namespace MvcVisionSystem
                         archive,
                         ManifestEntryName,
                         JsonConvert.SerializeObject(manifest, Formatting.Indented));
-                    foreach (ArchiveSourceFile source in sources.OrderBy(item => item.EntryName, StringComparer.Ordinal))
+                    foreach (var file in archiveFiles)
                     {
-                        archive.CreateEntryFromFile(source.SourcePath, source.EntryName, CompressionLevel.Optimal);
+                        ArchiveSourceFile source = file.Source;
+                        if (omitWeights && IsRecipeConfigEntry(source.EntryName))
+                        {
+                            ZipArchiveEntry entry = archive.CreateEntry(source.EntryName, CompressionLevel.Optimal);
+                            using Stream target = entry.Open();
+                            target.Write(transferConfig);
+                        }
+                        else
+                        {
+                            archive.CreateEntryFromFile(source.SourcePath, source.EntryName, CompressionLevel.Optimal);
+                        }
                     }
                 }
 
                 ValidateArchive(normalizedArchivePath: temporaryPath);
-                File.Move(temporaryPath, normalizedArchivePath, overwrite: true);
+                File.Move(temporaryPath, normalizedArchivePath, overwrite: !omitWeights);
             }
             finally
             {
@@ -117,7 +177,8 @@ namespace MvcVisionSystem
                 RecipeName = normalizedRecipeName,
                 FileCount = records.Count,
                 TotalBytes = totalBytes,
-                ExternalReferenceCount = manifest.ExternalReferences.Count
+                ExternalReferenceCount = manifest.ExternalReferences.Count,
+                OmittedWeightsSha256 = omittedWeightsSha256 ?? string.Empty
             };
         }
 
@@ -132,7 +193,8 @@ namespace MvcVisionSystem
                 throw new FileNotFoundException("Project archive was not found.", normalizedArchivePath);
             }
 
-            WpfProjectArchiveManifest manifest = ValidateArchive(normalizedArchivePath);
+            using ZipArchive archive = ZipFile.OpenRead(normalizedArchivePath);
+            WpfProjectArchiveManifest manifest = ValidateArchive(archive);
             string recipeName = NormalizeRecipeName(manifest.RecipeName);
             string normalizedRecipeRoot = Path.GetFullPath(recipeRootPath ?? string.Empty);
             string normalizedDatasetParent = Path.GetFullPath(datasetParentPath ?? string.Empty);
@@ -160,7 +222,7 @@ namespace MvcVisionSystem
                 Directory.CreateDirectory(stagedRecipeDirectory);
                 Directory.CreateDirectory(stagedDatasetRoot);
                 ExtractValidatedArchive(
-                    normalizedArchivePath,
+                    archive,
                     manifest,
                     stagedRecipeDirectory,
                     stagedDatasetRoot);
@@ -173,6 +235,7 @@ namespace MvcVisionSystem
                     stagedRecipeDirectory,
                     targetDatasetRoot,
                     manifest);
+                RebindPointCloudHistories(stagedDatasetRoot, manifest.SourceDatasetRoot, targetDatasetRoot, recipeName, importedData);
                 RewriteImportedDatasetManifest(
                     Path.Combine(stagedRecipeDirectory, LabelingDatasetManifestService.FileName),
                     recipeName,
@@ -218,6 +281,11 @@ namespace MvcVisionSystem
         {
             string archivePath = Path.GetFullPath(normalizedArchivePath ?? string.Empty);
             using ZipArchive archive = ZipFile.OpenRead(archivePath);
+            return ValidateArchive(archive);
+        }
+
+        private static WpfProjectArchiveManifest ValidateArchive(ZipArchive archive)
+        {
             if (archive.Entries.Count == 0 || archive.Entries.Count > MaximumEntryCount + 1)
             {
                 throw new InvalidDataException("Project archive entry count is outside the supported range.");
@@ -275,12 +343,11 @@ namespace MvcVisionSystem
         }
 
         private static void ExtractValidatedArchive(
-            string archivePath,
+            ZipArchive archive,
             WpfProjectArchiveManifest manifest,
             string recipeStage,
             string datasetStage)
         {
-            using ZipArchive archive = ZipFile.OpenRead(archivePath);
             Dictionary<string, ZipArchiveEntry> entries = BuildEntryMap(archive);
             foreach (WpfProjectArchiveFileRecord record in manifest.Files)
             {
@@ -357,10 +424,24 @@ namespace MvcVisionSystem
                 sourceDatasetRoot,
                 targetDatasetRoot);
 
+            // Match the full root once, including escaped JSON and slash-separated paths.
+            // A sibling with the same prefix is not part of the imported dataset.
+            var pairs = BuildPathReplacementPairs(sourceDatasetRoot, targetDatasetRoot).ToArray();
+            var roots = new Regex(string.Join("|", pairs.Select(p => Regex.Escape(p.Source))),
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            string Rebase(Match match) => pairs.First(p =>
+                string.Equals(p.Source, match.Value, StringComparison.OrdinalIgnoreCase)).Target;
+
             foreach (string root in new[] { recipeStage, datasetStage })
             {
                 foreach (string path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
                 {
+                    string[] relativeParts = Path.GetRelativePath(root, path).Replace('\\', '/').Split('/');
+                    if (IsPinnedEvidencePath(relativeParts))
+                    {
+                        continue;
+                    }
+
                     string extension = Path.GetExtension(path);
                     if (string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(extension, ".yaml", StringComparison.OrdinalIgnoreCase)
@@ -368,11 +449,45 @@ namespace MvcVisionSystem
                         || string.Equals(extension, ".md", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(extension, ".csv", StringComparison.OrdinalIgnoreCase))
                     {
-                        ReplacePathReferences(path, sourceDatasetRoot, targetDatasetRoot);
+                        ReplacePathReferences(path, roots, Rebase);
                     }
                 }
             }
         }
+
+        private static bool IsPointCloudHistory(string name) =>
+            name.EndsWith(".ply.labels", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".pcd.labels", StringComparison.OrdinalIgnoreCase);
+
+        private static void RebindPointCloudHistories(string stage, string sourceRoot, string targetRoot,
+            string recipe, LabelingProjectData importedData)
+        {
+            foreach (string directory in Directory.EnumerateDirectories(stage, "*.labels", SearchOption.AllDirectories))
+            {
+                if (!IsPointCloudHistory(directory) || !Directory.EnumerateFiles(directory, "*.json").Any())
+                    continue;
+
+                string stagedPath = directory[..^".labels".Length];
+                if (!File.Exists(stagedPath) || !Path.IsPathFullyQualified(sourceRoot))
+                    throw new InvalidDataException("Point cloud history requires its original dataset path and cloud.");
+
+                // Never read the source PC. Only the verified relative name supplies the old path binding.
+                string relative = Path.GetRelativePath(stage, stagedPath);
+                string originalPath = Path.GetFullPath(Path.Combine(sourceRoot, relative));
+                string destination = Path.GetFullPath(Path.Combine(targetRoot, relative));
+                var classes = importedData.ClassNamedList?.Where(item => item != null && !item.IsArchived)
+                    .Select(item => item.Text).ToArray() ?? Array.Empty<string>();
+                PointCloudLabelStore.RebindStagedHistory(stagedPath, originalPath, destination, recipe, classes);
+            }
+        }
+
+        private static bool IsPinnedEvidencePath(string[] parts)
+            => string.Equals(parts[^1], IndustrialLabelBookService.FileName, StringComparison.OrdinalIgnoreCase)
+                || parts.Take(parts.Length - 1).Any(part =>
+                    string.Equals(part, IndustrialLabelBookService.HistoryDirectoryName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(part, RecipeDatasetVersionService.HistoryDirectoryName, StringComparison.OrdinalIgnoreCase)
+                    || IsPointCloudHistory(part)
+                    || string.Equals(part, "c3d-reviews", StringComparison.OrdinalIgnoreCase));
 
         private static void RebaseXmlConfig(string configPath, string sourceRoot, string targetRoot)
         {
@@ -388,7 +503,7 @@ namespace MvcVisionSystem
             document.Save(configPath);
         }
 
-        private static void ReplacePathReferences(string path, string sourceRoot, string targetRoot)
+        private static void ReplacePathReferences(string path, Regex roots, MatchEvaluator rebase)
         {
             string text;
             try
@@ -400,11 +515,25 @@ namespace MvcVisionSystem
                 return;
             }
 
-            string replaced = text;
-            foreach ((string source, string target) in BuildPathReplacementPairs(sourceRoot, targetRoot))
+            bool csv = path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
+            bool markdown = path.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+            bool yaml = path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase);
+            bool EndsRoot(Match match)
             {
-                replaced = replaced.Replace(source, target, StringComparison.OrdinalIgnoreCase);
+                int end = match.Index + match.Length;
+                if (end == text.Length || text[end] is '\\' or '/' or '"' or '\r' or '\n' or '\t')
+                    return true;
+
+                char before = match.Index == 0 ? '\0' : text[match.Index - 1];
+                if (csv)
+                    return text[end] == ',' && before is '\0' or ',' or '\r' or '\n';
+                if (markdown)
+                    return before == '(' && text[end] == ')' || before == '`' && text[end] == '`';
+                return yaml && before == '\'' && text[end] == '\'' && (end + 1 == text.Length || text[end + 1] != '\'');
             }
+
+            string replaced = roots.Replace(text, match => EndsRoot(match) ? rebase(match) : match.Value);
 
             if (!string.Equals(text, replaced, StringComparison.Ordinal))
             {
@@ -618,6 +747,106 @@ namespace MvcVisionSystem
             };
         }
 
+        private static string RequireSha256(string value)
+        {
+            if (value?.Length != 64 || !value.All(Uri.IsHexDigit))
+            {
+                throw new InvalidDataException("The excluded model weights require a 64-digit SHA-256 pin.");
+            }
+
+            return value.ToLowerInvariant();
+        }
+
+        private static string RequireLocalWeightsPath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+            {
+                throw new InvalidDataException("Model weights must be a fully qualified local file.");
+            }
+
+            string fullPath = Path.GetFullPath(path);
+            string root = Path.GetPathRoot(fullPath);
+            if (root.Length != 3 || root[1] != ':' || fullPath.AsSpan(root.Length).Contains(':')
+                || new DriveInfo(root).DriveType == DriveType.Network)
+            {
+                throw new InvalidDataException("Model weights must be a fully qualified local file.");
+            }
+
+            if (!IsSupportedModelExtension(fullPath))
+            {
+                throw new InvalidDataException("Model weights must use a supported .pt or .onnx extension.");
+            }
+
+            for (string part = fullPath; part != null; part = Path.GetDirectoryName(part))
+            {
+                if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new InvalidDataException("Model weights must not pass through a reparse point.");
+                }
+            }
+
+            return fullPath;
+        }
+
+        private static FileStream OpenPinnedWeights(string path, string expectedWeightsSha256)
+        {
+            FileStream stream = File.OpenRead(path);
+            try
+            {
+                string actual = HashingService.ComputeStreamSha256(stream, lowerCase: true);
+                if (!string.Equals(actual, expectedWeightsSha256, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException("Model weights do not match the supplied SHA-256 pin.");
+                }
+                return stream;
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
+            }
+        }
+
+        private static bool IncludeTransferFile(ArchiveSourceFile source, WpfProjectArchiveFileRecord record, string pin)
+        {
+            if (!string.Equals(record.Sha256, pin, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            string[] parts = source.EntryName.Split('/');
+            if (!IsSupportedModelExtension(source.EntryName) || IsPinnedEvidencePath(parts)
+                || parts.Take(parts.Length - 1).Any(IsDatasetContentDirectory))
+            {
+                throw new InvalidDataException("The weight pin matches a file whose role is ambiguous: " + source.EntryName);
+            }
+
+            return false;
+        }
+
+        private static bool IsSupportedModelExtension(string path)
+            => Path.GetExtension(path).ToLowerInvariant() is ".pt" or ".onnx";
+
+        private static bool IsDatasetContentDirectory(string value)
+            => value.ToLowerInvariant() is "image" or "images" or "labels" or "segments" or "masks"
+                or "metadata" or "object-metadata" or "reports";
+
+        private static bool IsRecipeConfigEntry(string entryName)
+            => string.Equals(entryName, "recipe/VISION.xml", StringComparison.OrdinalIgnoreCase);
+
+        private static byte[] BuildTransferConfig(Stream source)
+        {
+            XDocument document = XDocument.Load(source, LoadOptions.PreserveWhitespace);
+            XElement weights = document.Root?.Element(nameof(LabelingProjectData.ProjectSettings))?
+                .Element(nameof(LabelingProjectSettings.PythonModel))?
+                .Element(nameof(PythonModelSettings.WeightsPath))
+                ?? throw new InvalidDataException("VISION.xml has no configured model weights to disconnect.");
+            weights.Value = string.Empty;
+            using var buffer = new MemoryStream();
+            document.Save(buffer, SaveOptions.DisableFormatting);
+            return buffer.ToArray();
+        }
+
         private static string ResolveSplit(string entryRoot, string relativePath)
         {
             if (!string.Equals(entryRoot, "dataset", StringComparison.OrdinalIgnoreCase))
@@ -635,7 +864,8 @@ namespace MvcVisionSystem
 
         private static List<WpfProjectArchiveExternalReference> BuildExternalReferences(
             LabelingProjectData data,
-            string datasetRoot)
+            string datasetRoot,
+            string omittedWeightsPath)
         {
             var references = new List<WpfProjectArchiveExternalReference>();
             PythonModelSettings python = data.ProjectSettings?.PythonModel;
@@ -643,7 +873,19 @@ namespace MvcVisionSystem
             AddExternalReference(references, "pythonExecutable", python?.PythonExecutablePath, datasetRoot);
             AddExternalReference(references, "modelProjectRoot", python?.ProjectRootPath, datasetRoot);
             AddExternalReference(references, "modelClientScript", python?.ClientScriptPath, datasetRoot);
-            AddExternalReference(references, "modelWeights", python?.WeightsPath, datasetRoot);
+            if (omittedWeightsPath == null)
+            {
+                AddExternalReference(references, "modelWeights", python?.WeightsPath, datasetRoot);
+            }
+            else
+            {
+                references.Add(new WpfProjectArchiveExternalReference
+                {
+                    Kind = "modelWeights",
+                    Path = omittedWeightsPath,
+                    Included = false
+                });
+            }
             IEnumerable<string> sourceRoots = data.ProjectSettings?.AdditionalImageRootPaths?.Count > 0
                 ? data.ProjectSettings.ResolveImageRootPaths() : new[] { data.ProjectSettings?.ResolveImageRootPath() };
             foreach (string imageRoot in sourceRoots)
@@ -936,6 +1178,7 @@ namespace MvcVisionSystem
         public int FileCount { get; init; }
         public long TotalBytes { get; init; }
         public int ExternalReferenceCount { get; init; }
+        public string OmittedWeightsSha256 { get; init; } = string.Empty;
     }
 
     public sealed class WpfProjectArchiveImportResult

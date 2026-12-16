@@ -35,6 +35,8 @@ namespace MvcVisionSystem
 
         public LabelingPreferencesViewModel LabelingPreferencesViewModel { get; } = new LabelingPreferencesViewModel();
 
+        public C3DReviewViewModel C3DReviewViewModel { get; } = new C3DReviewViewModel();
+
         public WpfObjectReviewPanelViewModel ObjectReviewViewModel { get; } = new WpfObjectReviewPanelViewModel();
 
         private readonly Lazy<WpfModelWorkflowViewModels> modelWorkflowViewModels =
@@ -137,6 +139,7 @@ namespace MvcVisionSystem
             DatasetSelectionViewModel.Dispose();
             MainCanvasViewModel.Dispose();
             CanvasPanelViewModel.Dispose();
+            C3DReviewViewModel.Dispose();
             LabelingPreferencesViewModel.Dispose();
             LearningWorkflowViewModel.Dispose();
             StatusBarViewModel.Dispose();

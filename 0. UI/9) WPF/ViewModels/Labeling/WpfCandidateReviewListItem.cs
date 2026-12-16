@@ -49,8 +49,17 @@ namespace MvcVisionSystem
         public bool IsEnabled { get; }
 
         public string ClassName => Payload is YoloWorkerSmokeCandidate candidate ? CandidateReviewPresenter.GetClassName(candidate) : Title;
-        public string InlineConfidenceText => Payload is YoloWorkerSmokeCandidate candidate && double.IsFinite(candidate.Confidence)
-            ? "AI " + candidate.Confidence.ToString("0.00", CultureInfo.InvariantCulture) : "AI —";
+        public string InlineConfidenceText
+        {
+            get
+            {
+                var candidate = Payload as YoloWorkerSmokeCandidate;
+                if (CandidateReviewPresenter.IsSmartMask(candidate)) return string.Empty;
+                return candidate != null && double.IsFinite(candidate.Confidence)
+                    ? "AI " + candidate.Confidence.ToString("0.00", CultureInfo.InvariantCulture)
+                    : "AI —";
+            }
+        }
         public MediaBrush ClassBrush { get => classBrush; private set => SetProperty(ref classBrush, value); }
         public bool IsInlineConfirmEnabled { get => isInlineConfirmEnabled; private set => SetProperty(ref isInlineConfirmEnabled, value); }
         public bool IsInlineSkipEnabled { get => isInlineSkipEnabled; private set => SetProperty(ref isInlineSkipEnabled, value); }

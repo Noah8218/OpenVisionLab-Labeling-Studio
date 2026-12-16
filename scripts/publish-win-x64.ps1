@@ -98,8 +98,11 @@ function Get-PayloadFiles {
 }
 
 function Assert-RequiredPayload {
+    if (Test-Path -LiteralPath (Join-Path $publishDir "OpenVisionLab.LabelingStudio.exe") -PathType Leaf) {
+        throw "Release output contains the legacy apphost OpenVisionLab.LabelingStudio.exe."
+    }
     $requiredFiles = @(
-        "OpenVisionLab.LabelingStudio.exe",
+        "OpenVisionLab Labeling Studio.exe",
         "OpenVisionLab.LabelingStudio.dll",
         "log4net.config",
         "OpenVisionLab.Logging.dll",

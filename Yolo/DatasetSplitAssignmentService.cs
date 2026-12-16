@@ -62,8 +62,14 @@ namespace MvcVisionSystem.Yolo
             List<YoloImageSplitAssignment> assignments = GetEffectiveAssignments(settings);
             int changed = selected.Count(path => !assignments.Any(item => !item.IsAutomatic && string.Equals(item.ImageName, Path.GetFileNameWithoutExtension(path), StringComparison.OrdinalIgnoreCase) && item.Split == targetSplit));
             if (changed == 0) return 0;
+            YoloDatasetSplitService.ValidateSavedAssignments(previous);
             assignments.RemoveAll(item => names.Contains(item.ImageName));
-            assignments.AddRange(names.Select(name => new YoloImageSplitAssignment { ImageName = name, Split = targetSplit }));
+            assignments.AddRange(selected.Select(path => new YoloImageSplitAssignment
+            {
+                ImageName = Path.GetFileNameWithoutExtension(path),
+                Split = targetSplit,
+                SourceSha256 = HashingService.ComputeFileSha256(path, lowerCase: true)
+            }));
             settings.ImageSplitAssignments = assignments.OrderBy(item => item.ImageName, StringComparer.OrdinalIgnoreCase).ToList();
             try
             {
@@ -86,6 +92,10 @@ namespace MvcVisionSystem.Yolo
         }
 
         public static YoloDatasetSplitPlan Prepare(LabelingProjectData data, IReadOnlyList<string> catalogImagePaths, YoloDatasetSettings proposed)
+            => Prepare(data, catalogImagePaths, proposed, validateExistingAssignments: false);
+
+        private static YoloDatasetSplitPlan Prepare(LabelingProjectData data, IReadOnlyList<string> catalogImagePaths, YoloDatasetSettings proposed,
+            bool validateExistingAssignments)
         {
             ArgumentNullException.ThrowIfNull(data);
             ArgumentNullException.ThrowIfNull(proposed);
@@ -122,13 +132,9 @@ namespace MvcVisionSystem.Yolo
             }
             foreach (string reviewPath in new[] { YoloImageReviewStatusService.ResolveReviewStatusFilePath(data), AnomalyImageReviewStatusService.ResolveReviewStatusFilePath(data) })
                 if (File.Exists(reviewPath)) identityParts.Add(reviewPath + ":" + HashingService.ComputeFileSha256(reviewPath, lowerCase: true));
-            var groupSources = data.ProjectSettings.ResolveImageRootPaths().Append(data.OutputRootPath).Where(root => !string.IsNullOrWhiteSpace(root)).Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(root => (Root: root, Loaded: YoloDatasetSourceGroupService.LoadForDatasetRoot(root))).ToArray();
+            var groupSources = LoadGroupSources(data);
             foreach (var groups in groupSources)
-            {
-                if (!groups.Loaded.IsValid) throw new InvalidDataException(groups.Loaded.Summary);
-                if (groups.Loaded.IsAvailable) identityParts.Add(groups.Loaded.SidecarPath + ":" + HashingService.ComputeFileSha256(groups.Loaded.SidecarPath, lowerCase: true));
-            }
+                if (groups.Sha256.Length > 0) identityParts.Add(YoloDatasetSourceGroupService.GetSidecarPath(groups.Root) + ":" + groups.Sha256);
             var images = new List<YoloDatasetSplitImage>();
             foreach (string path in paths)
             {
@@ -139,15 +145,17 @@ namespace MvcVisionSystem.Yolo
                 string name = Path.GetFileNameWithoutExtension(path);
                 var strata = new List<string>();
                 string sourceHash = HashingService.ComputeFileSha256(path, lowerCase: true);
+                bool excluded = current.ImageSplitAssignments?.Any(item => item != null && !item.IsAutomatic && string.Equals(item.ImageName, name, StringComparison.OrdinalIgnoreCase)
+                    && YoloDatasetSplitService.NormalizeAssignmentSplit(item.Split) == YoloDatasetSplitService.ExcludedMode) == true;
+                string visualFingerprint;
                 identityParts.Add(path + ":" + sourceHash);
                 try
                 {
                     using Image image = Image.FromFile(path);
                     YoloAnnotationService.EnsureImageIdentity(Path.GetFileName(path), image, data, path);
+                    visualFingerprint = excluded || validateExistingAssignments ? null : YoloDatasetSplitQualityService.BuildVisualFingerprint(image);
                     IReadOnlyList<string> artifacts = FindArtifacts(data.OutputRootPath, name);
                     foreach (string artifact in artifacts) identityParts.Add(artifact + ":" + HashingService.ComputeFileSha256(artifact, lowerCase: true));
-                    bool excluded = current.ImageSplitAssignments?.Any(item => item != null && !item.IsAutomatic && string.Equals(item.ImageName, name, StringComparison.OrdinalIgnoreCase)
-                        && YoloDatasetSplitService.NormalizeAssignmentSplit(item.Split) == YoloDatasetSplitService.ExcludedMode) == true;
                     if (options.StratifySplit && !excluded)
                     {
                         if (reviews.GetOrCreate(path).QualityReviewState == YoloImageQualityReviewState.NeedsFix)
@@ -177,22 +185,27 @@ namespace MvcVisionSystem.Yolo
                 }
                 catch (Exception error) when (error is ArgumentException or OutOfMemoryException)
                 { throw new InvalidDataException("The source image could not be decoded: " + path, error); }
-                var groupKeys = new List<string>();
-                foreach (var groups in groupSources)
+                images.Add(new YoloDatasetSplitImage
                 {
-                    string relative = Path.GetRelativePath(groups.Root, path);
-                    YoloDatasetSourceGroupResolution resolved = YoloDatasetSourceGroupService.Resolve(groups.Loaded, relative);
-                    if (!resolved.IsKnown) continue;
-                    foreach (var key in new[] { ("group:", resolved.SourceGroupId), ("original:", resolved.OriginalSourceId), ("capture:", resolved.CaptureBundleId) })
-                        if (key.Item2 != YoloDatasetSourceGroupService.Unknown && !string.IsNullOrWhiteSpace(key.Item2)) groupKeys.Add(key.Item1 + key.Item2);
-                }
-                images.Add(new YoloDatasetSplitImage { ImagePath = path, ImageName = name, SourceSha256 = sourceHash, Strata = strata, GroupKeys = groupKeys.Distinct().ToArray() });
+                    ImagePath = path, ImageName = name, SourceSha256 = sourceHash, Strata = strata, VisualFingerprint = visualFingerprint,
+                    GroupKeys = GetGroupKeys(groupSources, excluded ? null : sourceHash, path)
+                });
                 if (sourceHash != HashingService.ComputeFileSha256(path, lowerCase: true)) throw new InvalidDataException("A source image changed while preparing the split: " + path);
             }
             if (options.FreezeTestSplit && !current.FreezeTestSplit)
                 options.FrozenTestImages = images.Where(image => YoloDatasetSplitService.SelectModesForImage(image.ImageName, current).Single() == YoloDatasetSplitService.TestMode)
                     .Select(image => new YoloImageSplitAssignment { ImageName = image.ImageName, Split = YoloDatasetSplitService.TestMode, SourceSha256 = image.SourceSha256 }).ToList();
-            YoloDatasetSplitPlan plan = YoloDatasetSplitService.BuildPlan(images, options);
+            if (validateExistingAssignments)
+            {
+                var manual = GetEffectiveAssignments(current).Where(item => !item.IsAutomatic).ToDictionary(item => item.ImageName, StringComparer.OrdinalIgnoreCase);
+                options.ImageSplitAssignments = images.Select(image => new YoloImageSplitAssignment
+                {
+                    ImageName = image.ImageName, Split = YoloDatasetSplitService.SelectModesForImage(image.ImageName, current).Single(),
+                    SourceSha256 = manual.GetValueOrDefault(image.ImageName)?.SourceSha256
+                }).ToList();
+            }
+            YoloDatasetSplitPlan plan = YoloDatasetSplitService.BuildPlan(images, options, GetMetadataGroupBridges(groupSources));
+            plan.SimilarityReviewGroups = YoloDatasetSplitQualityService.BuildSimilarityReviewGroups(plan);
             plan.Fingerprint = HashingService.ComputeUtf8TextSha256(string.Join("\n", identityParts), lowerCase: true);
             return plan;
         }
@@ -226,14 +239,79 @@ namespace MvcVisionSystem.Yolo
         private static void ValidateAssignmentBoundaries(LabelingProjectData data, IReadOnlyList<string> paths)
         {
             YoloDatasetSettings settings = data.ProjectSettings.YoloDataset;
+            string[] imagePaths = paths.Where(path => ImageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (!settings.FreezeTestSplit && !GetGroupRoots(data).Any(root => File.Exists(YoloDatasetSourceGroupService.GetSidecarPath(root))))
+            {
+                var manualWithHash = settings.ImageSplitAssignments.Where(item => !item.IsAutomatic && !string.IsNullOrWhiteSpace(item.SourceSha256))
+                    .ToLookup(item => item.ImageName, StringComparer.OrdinalIgnoreCase);
+                foreach (string path in imagePaths)
+                    if (manualWithHash[Path.GetFileNameWithoutExtension(path)].Any(item => !File.Exists(path) ||
+                        !string.Equals(item.SourceSha256, HashingService.ComputeFileSha256(path, lowerCase: true), StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidDataException("A saved manual split assignment refers to missing or replaced image content: " + path);
+                YoloDatasetSplitOverlapSummary overlap = YoloDatasetSplitQualityService.BuildAssignmentSummary(imagePaths, settings);
+                if (!string.IsNullOrEmpty(overlap.EnumerationError)) throw new InvalidDataException(overlap.EnumerationError);
+                if (overlap.ContentOverlapCount > 0)
+                    throw new InvalidDataException("Identical images cannot cross dataset splits. " + overlap.Example);
+                return;
+            }
             YoloDatasetSettings options = settings.Copy();
             options.StratifySplit = false;
-            // Validate whole-source groups and frozen membership without repartitioning them.
-            options.ImageSplitAssignments = (paths ?? Array.Empty<string>()).Select(path => new YoloImageSplitAssignment
-                { ImageName = Path.GetFileNameWithoutExtension(path), Split = YoloDatasetSplitService.SelectModesForImage(Path.GetFileNameWithoutExtension(path), settings).Single() }).ToList();
-            if (!settings.FreezeTestSplit && !data.ProjectSettings.ResolveImageRootPaths().Append(data.OutputRootPath).Any(root => File.Exists(YoloDatasetSourceGroupService.GetSidecarPath(root)))) return;
-            YoloDatasetSplitPlan prepared = Prepare(data, paths, options);
-            YoloDatasetSplitService.BuildPlan(prepared.Images, options);
+            Prepare(data, imagePaths, options, validateExistingAssignments: true);
+        }
+
+        private static IEnumerable<string> GetGroupRoots(LabelingProjectData data)
+            => data.ProjectSettings.ResolveImageRootPaths().Append(data.OutputRootPath).Where(root => !string.IsNullOrWhiteSpace(root)).Distinct(StringComparer.OrdinalIgnoreCase);
+
+        internal static (string Root, string Sha256, IReadOnlyDictionary<string, YoloDatasetSourceGroupResolution> Entries)[] LoadGroupSources(LabelingProjectData data)
+            => GetGroupRoots(data).Select(root =>
+            {
+                string path = YoloDatasetSourceGroupService.GetSidecarPath(root);
+                string hash = ReadGroupSourceHash(path);
+                YoloDatasetSourceGroupLoadResult loaded = YoloDatasetSourceGroupService.Load(path);
+                if (!loaded.IsValid) throw new InvalidDataException(loaded.Summary);
+                if (hash != ReadGroupSourceHash(path)) throw new InvalidDataException("A source-group sidecar changed while being read: " + path);
+                return (root, hash, YoloDatasetSourceGroupService.ResolveAll(loaded));
+            }).ToArray();
+
+        internal static string ReadGroupSourceHash(string path)
+            => File.Exists(path) ? HashingService.ComputeFileSha256(path, lowerCase: true) : string.Empty;
+
+        internal static IReadOnlyList<string> GetGroupKeys(
+            IReadOnlyList<(string Root, string Sha256, IReadOnlyDictionary<string, YoloDatasetSourceGroupResolution> Entries)> groupSources,
+            string sourceSha256, params string[] paths)
+        {
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            if (!string.IsNullOrEmpty(sourceSha256)) keys.Add("content:" + sourceSha256.ToLowerInvariant());
+            foreach (var source in groupSources.Where(source => source.Entries.Count > 0))
+            foreach (string path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                string relative = YoloDatasetSourceGroupService.NormalizeRelativeImagePath(Path.GetRelativePath(source.Root, path));
+                if (source.Entries.TryGetValue(relative, out YoloDatasetSourceGroupResolution resolved)) AddKnownGroupKeys(resolved, keys);
+            }
+            return keys.ToArray();
+        }
+
+        internal static IEnumerable<YoloDatasetSplitImage> GetMetadataGroupBridges(
+            IReadOnlyList<(string Root, string Sha256, IReadOnlyDictionary<string, YoloDatasetSourceGroupResolution> Entries)> groupSources)
+        {
+            foreach (var source in groupSources)
+            foreach (var entry in source.Entries)
+            {
+                var keys = new HashSet<string>(StringComparer.Ordinal);
+                AddKnownGroupKeys(entry.Value, keys);
+                if (keys.Count > 1) yield return new YoloDatasetSplitImage { GroupKeys = keys.ToArray() };
+            }
+        }
+
+        private static void AddKnownGroupKeys(YoloDatasetSourceGroupResolution resolved, HashSet<string> keys)
+        {
+            if (!resolved.IsKnown) return;
+            foreach (var key in new[] { ("group:", resolved.SourceGroupId), ("original:", resolved.OriginalSourceId), ("capture:", resolved.CaptureBundleId) })
+                if (key.Item2 != YoloDatasetSourceGroupService.Unknown && !string.IsNullOrEmpty(key.Item2)) keys.Add(key.Item1 + key.Item2);
+            if (resolved.IndustrialIdentity == null) return;
+            keys.Add("lot:" + resolved.IndustrialIdentity.LotId);
+            keys.Add(resolved.IndustrialIdentity.PartGroupKey);
         }
 
         private static void ValidateReviewFile(string path, bool anomaly)

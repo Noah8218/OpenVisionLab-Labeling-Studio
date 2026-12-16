@@ -13,7 +13,9 @@
          XAML partials keep their behavior while the product uses its canonical
          OpenVisionLab Labeling Studio identity. -->
     <AssemblyName>OpenVisionLab.LabelingStudio</AssemblyName>
+    <AssemblyTitle>$(Product)</AssemblyTitle>
     <ApplicationIcon>lens.ico</ApplicationIcon>
+    <StudioExecutable>OpenVisionLab Labeling Studio.exe</StudioExecutable>
     <Platforms>AnyCPU;x86;x64</Platforms>
     <OpenVisionLabSourceRoot Condition="'$(OpenVisionLabSourceRoot)' == ''">$(MSBuildProjectDirectory)\OpenVisionLab</OpenVisionLabSourceRoot>
     <PlatformTarget>x64</PlatformTarget>
@@ -45,10 +47,17 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="LabelingStudioTag.png" />
     <Compile Remove="OpenVisionLab\**\*.cs" />
     <EmbeddedResource Remove="OpenVisionLab\**\*.resx" />
     <Page Remove="OpenVisionLab\**\*.xaml" />
     <None Remove="OpenVisionLab\**\*" />
+    <!-- The 3D Studio child uses .NET 10 WPF and its own native/runtime dependency set. -->
+    <Compile Remove="Runtime\ThreeDHost\**\*.cs" />
+    <None Remove="dll\ThreeDViewer\**\*" />
+    <!-- Content/None are assembly search candidates. Copy the foreign runtime strictly as target-path items. -->
+    <ContentWithTargetPath Include="dll\ThreeDViewer\**\*" TargetPath="ThreeDViewer\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Remove="tests\**\*.cs" />
     <EmbeddedResource Remove="tests\**\*.resx" />
     <None Remove="tests\**\*" />
@@ -57,6 +66,14 @@
   <ItemGroup>
     <Reference Include="OpenVisionLab.Core">
       <HintPath>dll\OpenVisionLab.Core.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="OpenVisionLab.Vision3D">
+      <HintPath>dll\OpenVisionLab.Vision3D.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="OpenVisionLab.Compute">
+      <HintPath>dll\OpenVisionLab.Compute.dll</HintPath>
       <Private>True</Private>
     </Reference>
     <Reference Include="OpenVisionLab.Vision2D">
@@ -188,11 +205,33 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
+    <RuntimeHostConfigurationOption Include="OpenVisionLab.PointSamRoot" Value="$(PointSamRoot)"
+                                    Condition="'$(Configuration)' == 'Debug' and '$(PointSamRoot)' != ''" />
+    <None Update="Runtime\Python\openvisionlab_point_sam_worker.py">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
     <None Update="Runtime\Python\openvisionlab_mobile_sam_box_prompt.py">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
   </ItemGroup>
+
+  <!-- Keep the managed identity stable for pack URIs, plug-ins and existing test hosts. -->
+  <PropertyGroup Condition="'$(RunCommand)' == '' and '$(StartAction)' != 'Program' and '$(UseAppHost)' != 'false'">
+    <_StudioRunRid Condition="'$(AppendRuntimeIdentifierToOutputPath)' != 'false'">$(RuntimeIdentifier)</_StudioRunRid>
+    <RunCommand>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(OutputPath)', '$(_StudioRunRid)', '$(StudioExecutable)'))</RunCommand>
+  </PropertyGroup>
+
+  <Target Name="NameLabelingStudioAppHost" AfterTargets="_ComputeNETCoreBuildOutputFiles"
+          Condition="'$(AppHostIntermediatePath)' != '' and '$(_NativeExecutableExtension)' == '.exe'">
+    <ItemGroup>
+      <None Condition="'%(None.FullPath)' == '$(AppHostIntermediatePath)'">
+        <Link>$(StudioExecutable)</Link>
+        <TargetPath>$(StudioExecutable)</TargetPath>
+      </None>
+    </ItemGroup>
+  </Target>
 
   <Target Name="CopyApplicationLogConfigToOutput" AfterTargets="CopyFilesToOutputDirectory">
     <Copy SourceFiles="$(MSBuildProjectDirectory)\log4net.config"
@@ -204,6 +243,8 @@
     <ItemGroup>
       <CheckedInVisionSdkLibrary Include="$(MSBuildProjectDirectory)\dll\OpenVisionLab.Core.dll" />
       <CheckedInVisionSdkLibrary Include="$(MSBuildProjectDirectory)\dll\OpenVisionLab.Vision2D.dll" />
+      <CheckedInVisionSdkLibrary Include="$(MSBuildProjectDirectory)\dll\OpenVisionLab.Vision3D.dll" />
+      <CheckedInVisionSdkLibrary Include="$(MSBuildProjectDirectory)\dll\OpenVisionLab.Compute.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(CheckedInVisionSdkLibrary)"
           DestinationFolder="$(OutDir)"

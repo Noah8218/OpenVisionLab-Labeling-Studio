@@ -40,6 +40,7 @@ namespace MvcVisionSystem
         public double ElapsedMilliseconds { get; init; }
         public int MaskArea { get; init; }
         public YoloWorkerSmokeCandidate Candidate { get; init; }
+        public YoloWorkerSmokeCandidate AlternativeCandidate { get; init; }
     }
 
     public class MobileSamBoxPromptService
@@ -112,18 +113,27 @@ namespace MvcVisionSystem
             };
         }
 
-        public async Task<MobileSamBoxPromptResult> RunAsync(
+        public Task<MobileSamBoxPromptResult> RunAsync(
             MobileSamBoxPromptRequest request,
             CancellationToken cancellationToken = default)
+            => RunAsync(request, null, cancellationToken);
+
+        internal async Task<MobileSamBoxPromptResult> RunAsync(
+            MobileSamBoxPromptRequest request,
+            MobileSamWorkerSession session,
+            CancellationToken cancellationToken)
         {
             if (request?.IsValid != true)
             {
+                session?.Reset();
                 return Failure("InvalidInput", string.Join(" ", request?.Errors ?? Array.Empty<string>()));
             }
 
-            ExternalProcessRunResult processResult = await processRunner
-                .RunAsync(CreateStartInfo(request), TimeSpan.FromSeconds(45), cancellationToken)
-                .ConfigureAwait(false);
+            ProcessStartInfo startInfo = CreateStartInfo(request);
+            TimeSpan timeout = TimeSpan.FromSeconds(45);
+            ExternalProcessRunResult processResult = session == null
+                ? await processRunner.RunAsync(startInfo, timeout, cancellationToken).ConfigureAwait(false)
+                : await session.RunAsync(request, startInfo, timeout, cancellationToken).ConfigureAwait(false);
             if (processResult.Canceled)
             {
                 return Failure("Canceled", OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Error.Canceled"));
@@ -151,12 +161,27 @@ namespace MvcVisionSystem
             JObject payload = ParseLastJsonObject(exitCode == 0 ? stdout : stderr)
                 ?? ParseLastJsonObject(stdout)
                 ?? ParseLastJsonObject(stderr);
+            return ParsePayload(exitCode, payload, stderr, stdout, request);
+        }
+
+        private static MobileSamBoxPromptResult ParsePayload(int exitCode, JObject payload, string stderr, string stdout,
+            MobileSamBoxPromptRequest request)
+        {
+            if (payload?.Value<string>("errorCode") == "EmptyMask")
+                return Failure("EmptyMask", OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.NoResult"));
             if (exitCode != 0 || payload?.Value<bool?>("success") != true)
             {
                 return Failure(
                     payload?.Value<string>("errorCode") ?? "WorkerFailed",
                     payload?.Value<string>("error") ?? FirstNonEmpty(stderr, stdout, OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Error.Failed")));
             }
+
+            // Treat the worker's foreground count as an independent guard before accepting a contour.
+            if (payload["maskArea"]?.Type != JTokenType.Integer
+                || !int.TryParse(payload["maskArea"].ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out int maskArea))
+                return Failure("InvalidMask", OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.NoResult"));
+            if (maskArea == 0)
+                return Failure("EmptyMask", OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.NoResult"));
 
             IReadOnlyList<DetectionPolygonPoint> polygon = (payload["polygon"] as JArray)?
                 .OfType<JObject>()
@@ -201,12 +226,48 @@ namespace MvcVisionSystem
             {
                 Succeeded = true,
                 Candidate = candidate,
+                AlternativeCandidate = ReadAlternative(payload, request),
                 ElapsedMilliseconds = elapsed,
-                MaskArea = payload.Value<int?>("maskArea") ?? 0,
+                MaskArea = maskArea,
                 WeightsSha256 = payload.Value<string>("weightsSha256") ?? string.Empty,
                 RuntimeSummary = runtime,
                 Summary = string.Format(CultureInfo.CurrentCulture, OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Result.Summary"), request.PromptPoints.Count(point => point.Kind == WpfSmartMaskPointKind.Positive), request.PromptPoints.Count(point => point.Kind == WpfSmartMaskPointKind.Negative), polygon.Count, elapsed.ToString("N0", CultureInfo.CurrentCulture))
             };
+        }
+
+        private static YoloWorkerSmokeCandidate ReadAlternative(JObject primary, MobileSamBoxPromptRequest request)
+        {
+            if (primary["alternative"] is not JObject other || other["alternative"] != null
+                || request.PromptPoints.Count == 0 || other["success"]?.Type != JTokenType.Boolean
+                || other["success"].Value<bool>() != true)
+                return null;
+
+            // An optional second contour belongs to this exact inference and cannot replace its primary.
+            foreach (string key in new[] { "imagePath", "imageWidth", "imageHeight", "weightsSha256", "promptBox",
+                "promptPoints", "maximumPolygonPoints", "device" })
+            {
+                if (primary[key] == null || !JToken.DeepEquals(primary[key], other[key])) return null;
+            }
+            if (other["polygon"] is not JArray polygon || polygon.Count < 3 || polygon.Count > 1024)
+                return null;
+
+            try
+            {
+                int width = other.Value<int>("imageWidth"), height = other.Value<int>("imageHeight");
+                foreach (var vertex in polygon)
+                {
+                    if (vertex is not JObject point || point["x"]?.Type is not (JTokenType.Integer or JTokenType.Float)
+                        || point["y"]?.Type is not (JTokenType.Integer or JTokenType.Float)) return null;
+                    double x = point.Value<double>("x"), y = point.Value<double>("y");
+                    if (!double.IsFinite(x) || !double.IsFinite(y) || x < 0 || x >= width || y < 0 || y >= height)
+                        return null;
+                }
+                return ParsePayload(0, other, string.Empty, string.Empty, request).Candidate;
+            }
+            catch (Exception error) when (error is InvalidCastException or FormatException or OverflowException or ArgumentException)
+            {
+                return null;
+            }
         }
 
         private static ProcessStartInfo CreateStartInfo(MobileSamBoxPromptRequest request)

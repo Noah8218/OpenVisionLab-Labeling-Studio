@@ -14,7 +14,8 @@ namespace MvcVisionSystem._1._Core
             DetectionTransportService detectionTransport,
             Func<bool> ensurePythonClientReady)
         {
-            if (!ValidatePythonModelSettings(data, out string validationError))
+            if (!ValidatePythonModelSettings(data, () => detectionTransport?.CaptureCurrentImageSnapshot().ImagePath,
+                out PythonModelRuntimeLockArtifact reviewedInput, out string validationError))
             {
                 communication?.SetLastError(validationError);
                 return false;
@@ -38,7 +39,7 @@ namespace MvcVisionSystem._1._Core
             }
 
             int timeoutSeconds = data.ProjectSettings?.PythonModel?.DetectionTimeoutSeconds ?? 30;
-            return detectionTransport.TrySendCurrentImageForDetection(communication, timeoutSeconds);
+            return detectionTransport.TrySendCurrentImageForDetection(communication, timeoutSeconds, reviewedInput);
         }
 
         public bool TryStartCurrentImageDetection(
@@ -60,7 +61,7 @@ namespace MvcVisionSystem._1._Core
             Size imageSize,
             Func<bool> ensurePythonClientReady)
         {
-            if (!ValidatePythonModelSettings(data, out string validationError))
+            if (!ValidatePythonModelSettings(data, () => imagePath, out PythonModelRuntimeLockArtifact reviewedInput, out string validationError))
             {
                 communication?.SetLastError(validationError);
                 return false;
@@ -96,6 +97,7 @@ namespace MvcVisionSystem._1._Core
             }
 
             int timeoutSeconds = data.ProjectSettings?.PythonModel?.DetectionTimeoutSeconds ?? 30;
+            if (!DetectionTransportService.MatchesReviewedInput(communication, imagePath, reviewedInput)) return false;
             return detectionTransport.TrySendImagePathForDetection(
                 communication,
                 data,
@@ -119,8 +121,10 @@ namespace MvcVisionSystem._1._Core
                 imageSize,
                 ensurePythonClientReady);
 
-        private static bool ValidatePythonModelSettings(LabelingProjectData data, out string validationError)
+        private static bool ValidatePythonModelSettings(
+            LabelingProjectData data, Func<string> imagePath, out PythonModelRuntimeLockArtifact reviewedInput, out string validationError)
         {
+            reviewedInput = null;
             validationError = "";
             if (data == null)
             {
@@ -132,9 +136,7 @@ namespace MvcVisionSystem._1._Core
             data.ProjectSettings ??= new LabelingProjectSettings();
             data.ProjectSettings.EnsureDefaults();
 
-            PythonModelValidationResult validation = PythonModelSettingsValidator.Validate(
-                data.ProjectSettings.PythonModel,
-                requireWeights: true);
+            PythonModelValidationResult validation = PythonModelSettingsValidator.ValidateInference(data);
 
             foreach (string warning in validation.Warnings)
             {
@@ -147,7 +149,24 @@ namespace MvcVisionSystem._1._Core
             }
 
             validationError = validation.Errors.FirstOrDefault() ?? "";
-            return validation.IsValid;
+            PythonModelSettings settings = data.ProjectSettings.PythonModel;
+            if (validation.IsValid && settings.ModelEngine == PythonModelSettings.EngineOnnx)
+            {
+                // Matching Edge metadata does not provide a connected ONNX worker.
+                PythonModelRuntimeAdapterSupport support = PythonModelRuntimeAdapterSupportService.Build(settings);
+                if (!support.CanInspect)
+                {
+                    validationError = support.DetailText;
+                    return false;
+                }
+            }
+
+            if (!validation.IsValid) return false;
+            PythonModelRuntimeLockPreflightResult review = PythonModelRuntimeLockManifestService.ValidateIfConfigured(
+                settings, RuntimeLockOperation.Inference, imagePath);
+            reviewedInput = review.ReviewedInput;
+            if (!review.IsValid) validationError = review.Summary;
+            return review.IsValid;
         }
     }
 }

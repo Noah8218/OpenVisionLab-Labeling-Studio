@@ -2,7 +2,7 @@
 
 [English README](../../README.md) · [한국어 README](../../README.ko.md) · [Release notes](../../RELEASE_NOTES.md)
 
-Build and run the app, verify a package, or check its environment with the commands below. Run them from the repository root. The versioned examples below use **0.4.0**; [Directory.Build.props](../../Directory.Build.props) owns the product version and [global.json](../../global.json) pins the SDK.
+Build and run the app, verify a package, or check its environment with the commands below. Run the build and launcher commands from the repository root. The publish script reads `VersionPrefix` from [Directory.Build.props](../../Directory.Build.props). [global.json](../../global.json) pins the SDK.
 
 ## Build Command
 
@@ -28,21 +28,25 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x6
 .\scripts\start-labeling-workbench.ps1 -AppMode Publish
 ```
 
-The versioned self-contained folder is `artifacts\publish\Release\win-x64\0.4.0`. Extract the portable ZIP into a new folder, verify the manifests, then run `OpenVisionLab.LabelingStudio.exe`. The release and publish manifests record source/build identity and the full payload's SHA-256 hashes.
+A build from this source writes `OpenVisionLab Labeling Studio.exe` to `artifacts\publish\Release\win-x64\<VersionPrefix>`. The public 0.4.4 ZIP contains `OpenVisionLab.LabelingStudio.exe`. Extract that ZIP into a separate folder and verify its manifests before launching it. The release and publish manifests record source/build identity and the full payload's SHA-256 hashes.
 
 ## Package verification
 
-Verify the existing package without changing it:
+Verify the local bundle produced by the publish command above.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x64.ps1 -Configuration Release -ReleaseVersion 0.4.0 -VerifyOnly
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x64.ps1 -Configuration Release -VerifyOnly
 ```
 
 ## Environment check CLI
 
-```text
-OpenVisionLab.LabelingStudio.exe --environment-self-test --json
+From the output folder of the current source build, run the check in PowerShell.
+
+```powershell
+& '.\OpenVisionLab Labeling Studio.exe' --environment-self-test --json
 ```
+
+For the public 0.4.4 ZIP, run `& '.\OpenVisionLab.LabelingStudio.exe' --environment-self-test --json` in the extracted folder.
 
 The read-only check runs before WPF startup and emits one JSON document. For PowerShell automation, use `Start-Process -Wait` with redirected standard output. Exit codes are `0` (ready), `2` (needs attention), `64` (invalid arguments), and `70` (check failed).
 
@@ -57,7 +61,7 @@ Sample information: `datasets/object-detection/coco128/coco128/README.txt`; [Pyt
 
 The launcher reads `config/labeling-runtime.local.json` when present and otherwise uses [config/labeling-runtime.example.json](../../config/labeling-runtime.example.json). Set personal paths in the uncommitted local file.
 
-The example's `labelingApp.publishExecutable` uses `${productVersion}`, resolved from `Directory.Build.props`. The default Publish commands therefore work without a local configuration file. The Debug example points to `artifacts/run/Debug/OpenVisionLab.LabelingStudio.exe`. An explicit `-ConfigPath` wins over the local file, and the local file wins over the example. A custom `-ReleaseVersion` or bundle location requires an explicit configuration naming that exact bundle; the launcher never picks the greatest directory name or rewrites personal settings. Use `-AppMode Publish -CheckOnly` to print the resolved existing EXE without starting the app, Python, or model checks. Missing bundles fail with the expected path and publish command. The `-StartYolo` and `-StartPythonUi` switches start the YOLO runtime and Python UI, respectively. `-CheckYolo` runs the configured Python client with `--smoke-test` before launching the app; missing prerequisites or a failed check stop the launch.
+The example's `labelingApp.publishExecutable` uses `${productVersion}`, resolved from `Directory.Build.props`. The default Publish commands therefore work without a local configuration file. The Debug example points to `artifacts/run/Debug/OpenVisionLab Labeling Studio.exe`. An explicit `-ConfigPath` wins over the local file, and the local file wins over the example. A custom `-ReleaseVersion` or bundle location requires an explicit configuration naming that exact bundle; the launcher never picks the greatest directory name or rewrites personal settings. Use `-AppMode Publish -CheckOnly` to print the resolved existing EXE without starting the app, Python, or model checks. Missing bundles fail with the expected path and publish command. The `-StartYolo` and `-StartPythonUi` switches start the YOLO runtime and Python UI, respectively. `-CheckYolo` runs the configured Python client with `--smoke-test` before launching the app; missing prerequisites or a failed check stop the launch.
 
 ## Writable storage and focused checks
 

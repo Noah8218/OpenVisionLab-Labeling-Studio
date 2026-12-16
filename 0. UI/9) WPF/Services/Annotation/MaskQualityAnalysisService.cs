@@ -13,10 +13,16 @@ namespace MvcVisionSystem
     public sealed class MaskQualityMarker
     {
         public MaskQualityMarker(MaskQualityMarkerKind kind, int area, Rectangle bounds)
+            : this(kind, area, bounds, null)
+        {
+        }
+
+        internal MaskQualityMarker(MaskQualityMarkerKind kind, int area, Rectangle bounds, Point? seed)
         {
             Kind = kind;
             Area = area;
             Bounds = bounds;
+            Seed = seed;
         }
 
         public MaskQualityMarkerKind Kind { get; }
@@ -24,6 +30,8 @@ namespace MvcVisionSystem
         public int Area { get; }
 
         public Rectangle Bounds { get; }
+
+        internal Point? Seed { get; }
     }
 
     public sealed class MaskQualityAnalysisResult
@@ -144,7 +152,8 @@ namespace MvcVisionSystem
 
                     if (area <= maximumArea && (includeBoundaryRegions || !touchesBoundary))
                     {
-                        markers.Add(new MaskQualityMarker(kind, area, Rectangle.FromLTRB(left, top, right + 1, bottom + 1)));
+                        markers.Add(new MaskQualityMarker(kind, area,
+                            Rectangle.FromLTRB(left, top, right + 1, bottom + 1), new Point(x, y)));
                     }
                 }
             }

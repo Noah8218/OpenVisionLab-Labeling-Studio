@@ -75,7 +75,12 @@ namespace MvcVisionSystem.Yolo
                 return;
             }
 
-            IReadOnlyList<SegmentationPolygonRecord> polygons = BuildPolygonRecords(segmentsByClass, classes, image.Size);
+            var overlappingRasterSources = new Dictionary<SegmentationPolygonRecord, RasterRecordSource>();
+            IReadOnlyList<SegmentationPolygonRecord> polygons = BuildPolygonRecords(segmentsByClass, classes, image.Size, overlappingRasterSources);
+            var projectedClasses = new HashSet<int>(polygons.Select(record => Math.Min(record.ClassIndex, 254) + 1));
+            bool writeRasterPixelCounts = projectedClasses.Count > 1 && polygons.Count == overlappingRasterSources.Count
+                && polygons.All(record => record.ClassIndex < 255)
+                && overlappingRasterSources.Values.All(source => source.Segment.MaskSize == image.Size);
             var targetModes = new HashSet<string>(
                 YoloDatasetSplitService.SelectModesForImage(fileStem, data.ProjectSettings?.YoloDataset),
                 StringComparer.OrdinalIgnoreCase);
@@ -95,7 +100,7 @@ namespace MvcVisionSystem.Yolo
                     continue;
                 }
 
-                SaveMask(maskPath, image.Size, segmentsByClass, classes);
+                SaveMask(maskPath, image.Size, segmentsByClass, classes, overlappingRasterSources, projectedClasses, writeRasterPixelCounts);
                 SaveSegmentJson(segmentPath, imageName, image.Size, polygons);
             }
         }
@@ -213,15 +218,35 @@ namespace MvcVisionSystem.Yolo
                 throw InvalidSegmentationSchema(segmentPath, "JSON cannot be parsed.", ex);
             }
 
-            return LoadSegmentationObjects(annotation, segmentPath, maskPath, classes, imageSize);
+            return LoadEditableRasterObjects(annotation, segmentPath, maskPath, classes, imageSize);
         }
 
+        internal static IReadOnlyDictionary<string, List<LabelingSegmentationObject>> LoadEditableRasterObjects(
+            SegmentationAnnotationFile annotation,
+            string segmentPath,
+            string maskPath,
+            IReadOnlyList<LabelClass> classes,
+            Size imageSize,
+            byte[] classValues = null)
+            => LoadSegmentationObjects(annotation, segmentPath, maskPath, classes, imageSize, restoreOccludedRaster: true, classValues: classValues);
+
+        // Parsed-annotation callers use the class-index projection for training and statistics.
         internal static IReadOnlyDictionary<string, List<LabelingSegmentationObject>> LoadSegmentationObjects(
             SegmentationAnnotationFile annotation,
             string segmentPath,
             string maskPath,
             IReadOnlyList<LabelClass> classes,
             Size imageSize)
+            => LoadSegmentationObjects(annotation, segmentPath, maskPath, classes, imageSize, restoreOccludedRaster: false);
+
+        private static IReadOnlyDictionary<string, List<LabelingSegmentationObject>> LoadSegmentationObjects(
+            SegmentationAnnotationFile annotation,
+            string segmentPath,
+            string maskPath,
+            IReadOnlyList<LabelClass> classes,
+            Size imageSize,
+            bool restoreOccludedRaster,
+            byte[] classValues = null)
         {
             var result = new Dictionary<string, List<LabelingSegmentationObject>>(StringComparer.OrdinalIgnoreCase);
             if (annotation == null)
@@ -255,11 +280,22 @@ namespace MvcVisionSystem.Yolo
                 throw InvalidSegmentationSchema(segmentPath, "Image dimensions are missing or invalid.");
             }
 
-            bool maskLoaded = TryLoadMaskClassValues(
-                maskPath,
-                targetSize,
-                out byte[] maskClassValues,
-                out string maskFailureReason);
+            ValidateRasterPixelCountCoverage(annotation, targetSize, classes, segmentPath);
+            byte[] maskClassValues = classValues;
+            string maskFailureReason = string.Empty;
+            bool maskLoaded;
+            if (classValues == null)
+            {
+                maskLoaded = TryLoadMaskClassValues(maskPath, targetSize, out maskClassValues, out maskFailureReason);
+            }
+            else
+            {
+                maskLoaded = classValues.Length == (long)targetSize.Width * targetSize.Height;
+                if (!maskLoaded)
+                {
+                    maskFailureReason = "The decoded class mask does not match the image dimensions.";
+                }
+            }
 
             for (int recordIndex = 0; recordIndex < annotation.Polygons.Count; recordIndex++)
             {
@@ -339,11 +375,58 @@ namespace MvcVisionSystem.Yolo
                         "The explicit raster mask is unavailable or invalid: " + maskFailureReason);
                 }
 
-                if (TryBuildRasterMaskSegment(record, points, classItem, targetSize, maskClassValues, out LabelingSegmentationObject rasterSegment))
+                if ((record.RasterExclusionRuns != null || record.RasterInclusionRuns != null)
+                    && (!isExplicitRaster || annotation.Version != CanonicalSchemaVersion
+                        || annotation.ImageWidth != targetSize.Width || annotation.ImageHeight != targetSize.Height))
+                {
+                    throw InvalidSegmentationRecord(segmentPath, recordIndex, "Raster runs require the canonical raster geometry and matching image dimensions.");
+                }
+
+                if (record.RasterExclusionRuns != null
+                    && !ValidateRasterRuns(record, record.RasterExclusionRuns, points, targetSize, maskClassValues, insideBounds: true))
+                {
+                    throw InvalidSegmentationRecord(segmentPath, recordIndex, "Raster exclusion runs do not match the class mask and record bounds.");
+                }
+
+                if (record.RasterInclusionRuns != null
+                    && !ValidateRasterRuns(record, record.RasterInclusionRuns, points, targetSize, maskClassValues, insideBounds: false))
+                {
+                    throw InvalidSegmentationRecord(segmentPath, recordIndex, "Raster inclusion runs do not match the class mask outside the record bounds.");
+                }
+
+                if (record.RasterOcclusionRuns != null
+                    && !ValidateRasterOcclusionRuns(annotation, record, points, targetSize, maskClassValues, classes?.Count ?? 0))
+                {
+                    throw InvalidSegmentationRecord(segmentPath, recordIndex, "Raster occlusion runs do not match later classes in the class mask.");
+                }
+
+                bool rasterBuilt = TryBuildRasterMaskSegment(record, points, classItem, targetSize, maskClassValues,
+                    out LabelingSegmentationObject rasterSegment, out int pixelCount, restoreOccludedRaster);
+                if (record.RasterPixelCount.HasValue)
+                {
+                    // Training uses the class-index projection, so its decoded mask omits covered pixels.
+                    int omitted = restoreOccludedRaster ? 0 : CountRasterRunPixels(record.RasterOcclusionRuns);
+                    if (record.RasterPixelCount.Value != pixelCount + omitted)
+                    {
+                        throw InvalidSegmentationRecord(segmentPath, recordIndex, "Raster pixel count does not match its restored foreground.");
+                    }
+                }
+
+                if (rasterBuilt)
                 {
                     ApplyCanonicalMetadata(rasterSegment, record, recordIndex);
                     result[className].Add(rasterSegment);
                     continue;
+                }
+
+                if (!restoreOccludedRaster && record.RasterOcclusionRuns != null)
+                {
+                    continue;
+                }
+
+                if (record.RasterExclusionRuns != null)
+                {
+                    throw InvalidSegmentationRecord(segmentPath, recordIndex, "Raster exclusion runs leave no pixels for the declared object.");
                 }
 
                 if (isExplicitRaster)
@@ -379,6 +462,41 @@ namespace MvcVisionSystem.Yolo
             }
 
             return result;
+        }
+
+        private static void ValidateRasterPixelCountCoverage(
+            SegmentationAnnotationFile annotation,
+            Size size,
+            IReadOnlyList<LabelClass> classes,
+            string segmentPath)
+        {
+            if (!annotation.Polygons.Any(record => record?.RasterPixelCount != null))
+            {
+                return;
+            }
+
+            long area = (long)size.Width * size.Height;
+            var classIndices = new HashSet<int>();
+            for (int i = 0; i < annotation.Polygons.Count; i++)
+            {
+                SegmentationPolygonRecord record = annotation.Polygons[i];
+                if (record?.RasterPixelCount == null || record.RasterPixelCount.Value <= 0 || record.RasterPixelCount.Value > area
+                    || !string.Equals(record.GeometryType, RasterMaskGeometryType, StringComparison.OrdinalIgnoreCase)
+                    || record.ClassIndex < 0 || record.ClassIndex >= 255
+                    || (classes?.Count > 0 && (record.ClassIndex >= classes.Count
+                        || !string.Equals(record.ClassName, classes[record.ClassIndex]?.Text, StringComparison.OrdinalIgnoreCase))))
+                {
+                    throw InvalidSegmentationRecord(segmentPath, i, "Raster pixel counts require every record to have valid raster geometry, class, and count.");
+                }
+
+                classIndices.Add(record.ClassIndex);
+            }
+
+            if (annotation.Version != CanonicalSchemaVersion || annotation.ImageWidth != size.Width
+                || annotation.ImageHeight != size.Height || classIndices.Count < 2)
+            {
+                throw InvalidSegmentationSchema(segmentPath, "Raster pixel counts require a canonical mask with matching dimensions and multiple classes.");
+            }
         }
 
         private static bool HasAnyNonBackgroundPixelInsideBounds(
@@ -435,6 +553,10 @@ namespace MvcVisionSystem.Yolo
                 || imageSize.Width <= 0
                 || imageSize.Height <= 0
                 || !string.IsNullOrWhiteSpace(record.GeometryType)
+                || record.RasterExclusionRuns != null
+                || record.RasterInclusionRuns != null
+                || record.RasterOcclusionRuns != null
+                || record.RasterPixelCount != null
                 || (record.Cutouts != null && record.Cutouts.Count > 0)
                 || record.Points == null)
             {
@@ -478,7 +600,8 @@ namespace MvcVisionSystem.Yolo
                 ResolveClassItem(className, classes),
                 imageSize,
                 maskClassValues,
-                out segment);
+                out segment,
+                out _);
             if (built)
             {
                 ApplyCanonicalMetadata(segment, record, 0);
@@ -491,6 +614,13 @@ namespace MvcVisionSystem.Yolo
             IReadOnlyDictionary<string, List<LabelingSegmentationObject>> segmentsByClass,
             IReadOnlyList<LabelClass> classes,
             Size imageSize)
+            => BuildPolygonRecords(segmentsByClass, classes, imageSize, null);
+
+        private static IReadOnlyList<SegmentationPolygonRecord> BuildPolygonRecords(
+            IReadOnlyDictionary<string, List<LabelingSegmentationObject>> segmentsByClass,
+            IReadOnlyList<LabelClass> classes,
+            Size imageSize,
+            Dictionary<SegmentationPolygonRecord, RasterRecordSource> overlappingRasterSources)
         {
             var records = new List<SegmentationPolygonRecord>();
             if (segmentsByClass == null || classes == null || imageSize.Width <= 0 || imageSize.Height <= 0)
@@ -498,6 +628,7 @@ namespace MvcVisionSystem.Yolo
                 return records;
             }
 
+            var splitRecords = new HashSet<SegmentationPolygonRecord>();
             for (int classIndex = 0; classIndex < classes.Count; classIndex++)
             {
                 string className = classes[classIndex]?.Text ?? "";
@@ -506,17 +637,17 @@ namespace MvcVisionSystem.Yolo
                     continue;
                 }
 
+                bool sharedClassValues = overlappingRasterSources != null
+                    && segments.Where(item => item != null).Skip(1).Any();
                 foreach (LabelingSegmentationObject segment in segments.Where(item => item != null))
                 {
                     string objectId = EnsureObjectId(segment);
                     if (segment.IsRasterMask)
                     {
-                        records.AddRange(BuildRasterMaskPolygonRecords(
-                            segment,
-                            classIndex,
-                            className,
-                            imageSize,
-                            objectId));
+                        var rasterRecords = BuildRasterMaskPolygonRecords(
+                            segment, classIndex, className, imageSize, objectId, sharedClassValues, overlappingRasterSources);
+                        records.AddRange(rasterRecords);
+                        splitRecords.UnionWith(rasterRecords.Skip(1));
 
                         continue;
                     }
@@ -533,7 +664,7 @@ namespace MvcVisionSystem.Yolo
                         ClassName = className,
                         GeometryType = PolygonGeometryType,
                         ObjectId = objectId,
-                        ComponentIndex = Math.Max(0, segment.ComponentIndex),
+                        ComponentIndex = segment.ComponentIndex,
                         ZOrder = segment.ZOrder,
                         LastStructuralOperation = segment.LastStructuralOperation ?? string.Empty,
                         Points = points.Select(point => new SegmentationPointRecord { X = point.X, Y = point.Y }).ToList(),
@@ -544,7 +675,55 @@ namespace MvcVisionSystem.Yolo
                 }
             }
 
+            AssignComponentIndices(records, splitRecords);
             return records;
+        }
+
+        private static void AssignComponentIndices(
+            List<SegmentationPolygonRecord> records,
+            HashSet<SegmentationPolygonRecord> splitRecords)
+        {
+            foreach (var group in records.GroupBy(record => record.ObjectId.Trim(), StringComparer.Ordinal))
+            {
+                if (group.Count() == 1)
+                {
+                    SegmentationPolygonRecord record = group.First();
+                    record.ComponentIndex = Math.Max(0, record.ComponentIndex);
+                    continue;
+                }
+
+                var reserved = new HashSet<int>();
+                foreach (SegmentationPolygonRecord record in group)
+                {
+                    if (!splitRecords.Contains(record) && record.ComponentIndex >= 0
+                        && !reserved.Add(record.ComponentIndex))
+                    {
+                        record.ComponentIndex = -1;
+                    }
+                }
+
+                // Allocate in source component order without changing the serialized record order.
+                long nextIndex = 0;
+                foreach (SegmentationPolygonRecord record in group.OrderBy(item => item.ComponentIndex))
+                {
+                    if (record.ComponentIndex >= 0 && !splitRecords.Contains(record))
+                    {
+                        continue;
+                    }
+
+                    while (nextIndex <= int.MaxValue && reserved.Contains((int)nextIndex))
+                    {
+                        nextIndex++;
+                    }
+
+                    if (nextIndex > int.MaxValue)
+                    {
+                        throw new InvalidDataException("The segmentation object has no available component index.");
+                    }
+
+                    record.ComponentIndex = (int)nextIndex++;
+                }
+            }
         }
 
         private static IReadOnlyList<SegmentationPolygonRecord> BuildRasterMaskPolygonRecords(
@@ -552,7 +731,9 @@ namespace MvcVisionSystem.Yolo
             int classIndex,
             string className,
             Size imageSize,
-            string objectId)
+            string objectId,
+            bool sharedClassValues,
+            Dictionary<SegmentationPolygonRecord, RasterRecordSource> rasterSources)
         {
             Rectangle bounds = segment?.Bounds ?? Rectangle.Empty;
             if (bounds.IsEmpty)
@@ -564,12 +745,21 @@ namespace MvcVisionSystem.Yolo
                 segment.MaskData,
                 segment.MaskSize,
                 imageSize,
-                bounds).ToList();
+                bounds,
+                preserveDiagonalRuns: true,
+                collectOwnership: rasterSources != null,
+                out RasterMaskPolygonService.RegionOwnership ownership,
+                out List<Rectangle> unrepresentedSpans).ToList();
             if (regions.Count == 0)
             {
                 List<Point> fallback = SegmentationGeometry.RectangleToPolygon(bounds, imageSize);
                 if (fallback.Count < 3)
                 {
+                    if (rasterSources != null && segment.MaskSize == imageSize && Array.Exists(segment.MaskData, pixel => pixel != 0))
+                    {
+                        throw new InvalidDataException("The raster mask has foreground but cannot be saved as a canonical segmentation record.");
+                    }
+
                     return Array.Empty<SegmentationPolygonRecord>();
                 }
 
@@ -579,17 +769,16 @@ namespace MvcVisionSystem.Yolo
             List<SegmentationGeometry.SegmentationMaskRegion> validRegions = regions
                 .Where(region => region?.Points?.Count >= 3)
                 .ToList();
-            int firstComponentIndex = segment.ComponentIndex >= 0
-                ? segment.ComponentIndex
-                : 0;
-            return validRegions
-                .Select((region, regionIndex) => new SegmentationPolygonRecord
+            var records = new List<SegmentationPolygonRecord>(validRegions.Count);
+            foreach (SegmentationGeometry.SegmentationMaskRegion region in validRegions)
+            {
+                var record = new SegmentationPolygonRecord
                 {
                     ClassIndex = classIndex,
                     ClassName = className,
                     GeometryType = RasterMaskGeometryType,
                     ObjectId = objectId,
-                    ComponentIndex = firstComponentIndex + regionIndex,
+                    ComponentIndex = segment.ComponentIndex,
                     ZOrder = segment.ZOrder,
                     LastStructuralOperation = segment.LastStructuralOperation ?? string.Empty,
                     Points = region.Points
@@ -598,8 +787,92 @@ namespace MvcVisionSystem.Yolo
                     Cutouts = NormalizeCutouts(region.Cutouts, imageSize)
                         .Select(cutout => cutout.Select(point => new SegmentationPointRecord { X = point.X, Y = point.Y }).ToList())
                         .ToList()
-                })
-                .ToList();
+                };
+                records.Add(record);
+                RasterMaskPolygonService.RegionOwnership componentOwnership = ownership?.Regions.Contains(region) == true
+                    ? ownership
+                    : null;
+                if (rasterSources != null)
+                {
+                    rasterSources.Add(record, new RasterRecordSource(segment, region, componentOwnership,
+                        TrackExclusions: sharedClassValues || componentOwnership != null));
+                }
+            }
+
+            if (unrepresentedSpans?.Count > 0 && records.Count > 0)
+            {
+                AssignUnrepresentedPixels(segment, imageSize, records, validRegions, unrepresentedSpans, rasterSources);
+            }
+
+            return records;
+        }
+
+        private static void AssignUnrepresentedPixels(
+            LabelingSegmentationObject segment,
+            Size size,
+            List<SegmentationPolygonRecord> records,
+            List<SegmentationGeometry.SegmentationMaskRegion> regions,
+            List<Rectangle> spans,
+            Dictionary<SegmentationPolygonRecord, RasterRecordSource> sources)
+        {
+            Rectangle[] bounds = records.Select(record => SegmentationGeometry.GetBounds(
+                SegmentationGeometry.NormalizePolygon(
+                    record.Points.Select(point => new Point(point.X, point.Y)), size, minimumDistance: 1))).ToArray();
+            var duplicateOffsets = new HashSet<int>[records.Count];
+            List<int> outsideOffsets = null;
+            foreach (Rectangle span in spans)
+            {
+                int rowOffset = span.Top * size.Width;
+                for (int x = span.Left; x < span.Right; x++)
+                {
+                    int offset = rowOffset + x;
+                    if (segment.MaskData[offset] == 0)
+                    {
+                        continue;
+                    }
+
+                    // Matching bounds are considered in existing record order.
+                    int owner = -1;
+                    for (int recordIndex = 0; recordIndex < bounds.Length; recordIndex++)
+                    {
+                        if (!bounds[recordIndex].Contains(x, span.Top))
+                        {
+                            continue;
+                        }
+
+                        if (owner < 0)
+                        {
+                            owner = recordIndex;
+                        }
+                        else
+                        {
+                            (duplicateOffsets[recordIndex] ??= new HashSet<int>()).Add(offset);
+                        }
+                    }
+
+                    if (owner < 0)
+                    {
+                        (outsideOffsets ??= new List<int>()).Add(offset);
+                    }
+                }
+            }
+
+            for (int i = 0; i < records.Count; i++)
+            {
+                List<int> inclusionOffsets = i == 0 ? outsideOffsets : null;
+                if (inclusionOffsets == null && duplicateOffsets[i] == null)
+                {
+                    continue;
+                }
+
+                SegmentationPolygonRecord record = records[i];
+                if (!sources.TryGetValue(record, out RasterRecordSource source))
+                {
+                    source = new RasterRecordSource(segment, regions[i], null, TrackExclusions: false);
+                }
+
+                sources[record] = source with { OutsideOffsets = inclusionOffsets, DuplicateOffsets = duplicateOffsets[i] };
+            }
         }
 
         private static string EnsureObjectId(LabelingSegmentationObject segment)
@@ -637,15 +910,109 @@ namespace MvcVisionSystem.Yolo
             segment.LastStructuralOperation = record?.LastStructuralOperation ?? string.Empty;
         }
 
+        internal static bool ValidateRasterRuns(
+            SegmentationPolygonRecord record,
+            List<int> runs,
+            IReadOnlyList<Point> points,
+            Size size,
+            byte[] classValues,
+            bool insideBounds)
+            => ValidateRasterRuns(record, runs, points, size, classValues, insideBounds, occludingClasses: null);
+
+        internal static bool ValidateRasterOcclusionRuns(
+            SegmentationAnnotationFile annotation,
+            SegmentationPolygonRecord record,
+            IReadOnlyList<Point> points,
+            Size size,
+            byte[] classValues,
+            int classCount)
+        {
+            if (annotation?.Version != CanonicalSchemaVersion || annotation.ImageWidth != size.Width || annotation.ImageHeight != size.Height
+                || annotation.Polygons == null || points == null || points.Count < 3
+                || record == null || record.ClassIndex < 0 || (classCount > 0 && record.ClassIndex >= classCount)
+                || !string.Equals(record.GeometryType, RasterMaskGeometryType, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var occludingClasses = new HashSet<int>(annotation.Polygons
+                .Where(candidate => candidate != null && candidate.ClassIndex > record.ClassIndex
+                    && (classCount <= 0 || candidate.ClassIndex < classCount))
+                .Select(candidate => Math.Min(candidate.ClassIndex, 254) + 1));
+            return ValidateRasterRuns(record, record.RasterOcclusionRuns, points, size, classValues, insideBounds: null, occludingClasses: occludingClasses);
+        }
+
+        private static bool ValidateRasterRuns(
+            SegmentationPolygonRecord record,
+            List<int> runs,
+            IReadOnlyList<Point> points,
+            Size size,
+            byte[] classValues,
+            bool? insideBounds,
+            IReadOnlySet<int> occludingClasses)
+        {
+            if (runs == null || runs.Count == 0 || runs.Count % 2 != 0 || size.Width <= 0 || size.Height <= 0
+                || classValues == null || classValues.Length != (long)size.Width * size.Height)
+            {
+                return false;
+            }
+
+            Rectangle bounds = Rectangle.Intersect(SegmentationGeometry.GetBounds(points), new Rectangle(Point.Empty, size));
+            int classValue = Math.Min(record.ClassIndex, 254) + 1;
+            int previousEnd = 0;
+            for (int i = 0; i < runs.Count; i += 2)
+            {
+                int offset = runs[i];
+                int length = runs[i + 1];
+                long end = (long)offset + length;
+                if (offset < previousEnd || length <= 0 || end > classValues.Length)
+                {
+                    return false;
+                }
+
+                int x = offset % size.Width;
+                int y = offset / size.Width;
+                long right = (long)x + length;
+                if (right > size.Width)
+                {
+                    return false;
+                }
+
+                bool rowInBounds = y >= bounds.Top && y < bounds.Bottom;
+                bool isInside = rowInBounds && x >= bounds.Left && right <= bounds.Right;
+                bool intersects = rowInBounds && x < bounds.Right && right > bounds.Left;
+                if (insideBounds == true ? !isInside : intersects && (insideBounds == false || !isInside))
+                {
+                    return false;
+                }
+
+                for (int index = offset; index < end; index++)
+                {
+                    int value = classValues[index];
+                    if (occludingClasses == null ? value != classValue : value <= classValue || !occludingClasses.Contains(value))
+                    {
+                        return false;
+                    }
+                }
+
+                previousEnd = (int)end;
+            }
+
+            return true;
+        }
+
         private static bool TryBuildRasterMaskSegment(
             SegmentationPolygonRecord record,
             IReadOnlyList<Point> points,
             LabelClass classItem,
             Size imageSize,
             byte[] maskClassValues,
-            out LabelingSegmentationObject segment)
+            out LabelingSegmentationObject segment,
+            out int pixelCount,
+            bool restoreOccludedRaster = false)
         {
             segment = null;
+            pixelCount = 0;
             bool isExplicitRaster = string.Equals(record?.GeometryType, RasterMaskGeometryType, StringComparison.OrdinalIgnoreCase);
             bool isLegacyRasterCandidate = string.IsNullOrWhiteSpace(record?.GeometryType)
                 && (record?.Cutouts == null || record.Cutouts.Count == 0)
@@ -671,13 +1038,21 @@ namespace MvcVisionSystem.Yolo
             int top = imageSize.Height;
             int right = -1;
             int bottom = -1;
-            int pixelCount = 0;
+            var exclusions = record?.RasterExclusionRuns;
+            int run = 0;
             for (int y = bounds.Top; y < bounds.Bottom; y++)
             {
                 int rowOffset = y * imageSize.Width;
                 for (int x = bounds.Left; x < bounds.Right; x++)
                 {
                     int index = rowOffset + x;
+                    if (exclusions != null && run < exclusions.Count && index == exclusions[run])
+                    {
+                        x += exclusions[run + 1] - 1;
+                        run += 2;
+                        continue;
+                    }
+
                     if (maskClassValues[index] != classValue)
                     {
                         continue;
@@ -689,6 +1064,29 @@ namespace MvcVisionSystem.Yolo
                     right = Math.Max(right, x);
                     bottom = Math.Max(bottom, y);
                     pixelCount++;
+                }
+            }
+
+            for (int additionKind = 0; additionKind <= (restoreOccludedRaster ? 1 : 0); additionKind++)
+            {
+                List<int> additions = additionKind == 0 ? record?.RasterInclusionRuns : record?.RasterOcclusionRuns;
+                if (additions == null)
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < additions.Count; i += 2)
+                {
+                    int offset = additions[i];
+                    int length = additions[i + 1];
+                    Array.Fill(maskData, (byte)255, offset, length);
+                    int x = offset % imageSize.Width;
+                    int y = offset / imageSize.Width;
+                    left = Math.Min(left, x);
+                    top = Math.Min(top, y);
+                    right = Math.Max(right, x + length - 1);
+                    bottom = Math.Max(bottom, y);
+                    pixelCount += length;
                 }
             }
 
@@ -711,6 +1109,20 @@ namespace MvcVisionSystem.Yolo
                 MaskBounds = maskBounds
             };
             return true;
+        }
+
+        private static int CountRasterRunPixels(List<int> runs)
+        {
+            int count = 0;
+            if (runs != null)
+            {
+                for (int index = 1; index < runs.Count; index += 2)
+                {
+                    count += runs[index];
+                }
+            }
+
+            return count;
         }
 
         private static bool IsAxisAlignedRectangle(IReadOnlyList<Point> points)
@@ -990,7 +1402,10 @@ namespace MvcVisionSystem.Yolo
             string maskPath,
             Size imageSize,
             IReadOnlyDictionary<string, List<LabelingSegmentationObject>> segmentsByClass,
-            IReadOnlyList<LabelClass> classes)
+            IReadOnlyList<LabelClass> classes,
+            IReadOnlyDictionary<SegmentationPolygonRecord, RasterRecordSource> overlappingRasterSources,
+            IReadOnlySet<int> projectedClasses,
+            bool writeRasterPixelCounts)
         {
             using (var mask = new Bitmap(imageSize.Width, imageSize.Height, PixelFormat.Format24bppRgb))
             {
@@ -1041,6 +1456,7 @@ namespace MvcVisionSystem.Yolo
                     }
                 }
 
+                RecordRasterRuns(mask, imageSize, overlappingRasterSources, projectedClasses, writeRasterPixelCounts);
                 AnnotationFilePersistence.WriteAtomically(
                     maskPath,
                     temporaryPath =>
@@ -1051,6 +1467,230 @@ namespace MvcVisionSystem.Yolo
                     });
             }
         }
+
+        private static void RecordRasterRuns(
+            Bitmap mask,
+            Size size,
+            IReadOnlyDictionary<SegmentationPolygonRecord, RasterRecordSource> rasterSources,
+            IReadOnlySet<int> projectedClasses,
+            bool writeRasterPixelCounts)
+        {
+            int highestClass = projectedClasses.Count > 1 ? projectedClasses.Max() : 0;
+            if (!writeRasterPixelCounts && !rasterSources.Any(source => source.Value.TrackExclusions || source.Value.DuplicateOffsets != null
+                || source.Value.OutsideOffsets != null || Math.Min(source.Key.ClassIndex, 254) + 1 < highestClass))
+            {
+                return;
+            }
+
+            Rectangle imageBounds = new Rectangle(Point.Empty, size);
+            byte[] row = new byte[size.Width * 3];
+            BitmapData data = mask.LockBits(imageBounds, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                foreach (var source in rasterSources)
+                {
+                    SegmentationPolygonRecord record = source.Key;
+                    LabelingSegmentationObject segment = source.Value.Segment;
+                    int classValue = Math.Min(record.ClassIndex, 254) + 1;
+                    bool trackOcclusion = classValue < highestClass;
+                    record.RasterInclusionRuns = BuildOutsideRasterRuns(
+                        source.Value.OutsideOffsets, size, data, classValue, trackOcclusion ? projectedClasses : null,
+                        out List<int> outsideOcclusion);
+                    record.RasterOcclusionRuns = outsideOcclusion;
+                    if (!writeRasterPixelCounts && !trackOcclusion && !source.Value.TrackExclusions && source.Value.DuplicateOffsets == null)
+                    {
+                        continue;
+                    }
+
+                    List<Point> points = SegmentationGeometry.NormalizePolygon(
+                        record.Points.Select(point => new Point(point.X, point.Y)), size, minimumDistance: 1);
+                    Rectangle bounds = Rectangle.Intersect(SegmentationGeometry.GetBounds(points), imageBounds);
+                    List<int> exclusions = null;
+                    List<int> insideOcclusion = null;
+                    int originalPixelCount = source.Value.OutsideOffsets?.Count ?? 0;
+                    int visiblePixelCount = CountRasterRunPixels(record.RasterInclusionRuns);
+                    for (int y = bounds.Top; y < bounds.Bottom; y++)
+                    {
+                        int targetRow = data.Stride >= 0 ? y : size.Height - 1 - y;
+                        IntPtr address = IntPtr.Add(data.Scan0, targetRow * Math.Abs(data.Stride) + bounds.Left * 3);
+                        Marshal.Copy(address, row, 0, bounds.Width * 3);
+                        List<RasterMaskPolygonService.RegionSpan> ownedSpans = null;
+                        source.Value.Ownership?.Rows.TryGetValue(y, out ownedSpans);
+                        int firstSpan = 0;
+                        for (int x = bounds.Left; x < bounds.Right; x++)
+                        {
+                            int projected = row[(x - bounds.Left) * 3];
+                            bool hasOwnClass = projected == classValue;
+                            bool hasLaterClass = trackOcclusion && projected > classValue && projectedClasses.Contains(projected);
+                            if (!writeRasterPixelCounts && !hasOwnClass && !hasLaterClass)
+                            {
+                                continue;
+                            }
+
+                            int offset = y * size.Width + x;
+                            bool isOwnPixel = x < segment.MaskSize.Width && y < segment.MaskSize.Height
+                                && segment.MaskData[y * segment.MaskSize.Width + x] != 0
+                                && source.Value.DuplicateOffsets?.Contains(offset) != true
+                                && !BelongsToOtherRegion(ownedSpans, x, source.Value.Region, ref firstSpan);
+                            if (writeRasterPixelCounts && isOwnPixel)
+                            {
+                                originalPixelCount++;
+                            }
+
+                            if (hasOwnClass)
+                            {
+                                if (isOwnPixel)
+                                {
+                                    visiblePixelCount++;
+                                }
+                                else
+                                {
+                                    AppendRasterRunPixel(ref exclusions, offset, size.Width);
+                                }
+                            }
+                            else if (hasLaterClass && isOwnPixel)
+                            {
+                                AppendRasterRunPixel(ref insideOcclusion, offset, size.Width);
+                            }
+                        }
+                    }
+
+                    record.RasterOcclusionRuns = MergeSortedRasterRuns(insideOcclusion, outsideOcclusion);
+                    record.RasterExclusionRuns = visiblePixelCount > 0 || record.RasterOcclusionRuns != null ? exclusions : null;
+                    if (writeRasterPixelCounts)
+                    {
+                        if (originalPixelCount <= 0 || originalPixelCount != visiblePixelCount + CountRasterRunPixels(record.RasterOcclusionRuns))
+                        {
+                            throw new InvalidDataException("The class-index mask cannot reproduce the raster record's source foreground.");
+                        }
+
+                        record.RasterPixelCount = originalPixelCount;
+                    }
+                }
+            }
+            finally
+            {
+                mask.UnlockBits(data);
+            }
+        }
+
+        private static List<int> BuildOutsideRasterRuns(
+            List<int> offsets,
+            Size size,
+            BitmapData bitmap,
+            int classValue,
+            IReadOnlySet<int> occludingClasses,
+            out List<int> occlusionRuns)
+        {
+            occlusionRuns = null;
+            if (offsets == null)
+            {
+                return null;
+            }
+
+            List<int> inclusions = null;
+            foreach (int offset in offsets)
+            {
+                int x = offset % size.Width;
+                int y = offset / size.Width;
+                int bitmapRow = bitmap.Stride >= 0 ? y : size.Height - 1 - y;
+                int byteOffset = bitmapRow * Math.Abs(bitmap.Stride) + x * 3;
+                int projected = Marshal.ReadByte(bitmap.Scan0, byteOffset);
+                if (projected == classValue)
+                {
+                    AppendRasterRunPixel(ref inclusions, offset, size.Width);
+                }
+                else if (projected > classValue && occludingClasses?.Contains(projected) == true)
+                {
+                    AppendRasterRunPixel(ref occlusionRuns, offset, size.Width);
+                }
+            }
+
+            return inclusions;
+        }
+
+        private static void AppendRasterRunPixel(ref List<int> runs, int offset, int width)
+        {
+            if (runs != null && runs[^2] + runs[^1] == offset && runs[^2] / width == offset / width)
+            {
+                runs[^1]++;
+                return;
+            }
+
+            runs ??= new List<int>();
+            runs.Add(offset);
+            runs.Add(1);
+        }
+
+        private static List<int> MergeSortedRasterRuns(List<int> inside, List<int> outside)
+        {
+            if (inside == null || outside == null)
+            {
+                return inside ?? outside;
+            }
+
+            var merged = new List<int>(inside.Count + outside.Count);
+            int i = 0;
+            int j = 0;
+            while (i < inside.Count || j < outside.Count)
+            {
+                if (j == outside.Count || (i < inside.Count && inside[i] < outside[j]))
+                {
+                    merged.Add(inside[i]);
+                    merged.Add(inside[i + 1]);
+                    i += 2;
+                }
+                else
+                {
+                    merged.Add(outside[j]);
+                    merged.Add(outside[j + 1]);
+                    j += 2;
+                }
+            }
+
+            return merged;
+        }
+
+        private static bool BelongsToOtherRegion(
+            List<RasterMaskPolygonService.RegionSpan> spans,
+            int x,
+            SegmentationGeometry.SegmentationMaskRegion target,
+            ref int firstSpan)
+        {
+            if (spans == null)
+            {
+                return false;
+            }
+
+            while (firstSpan < spans.Count && spans[firstSpan].Right <= x)
+            {
+                firstSpan++;
+            }
+
+            bool hasOtherOwner = false;
+            for (int index = firstSpan; index < spans.Count && spans[index].Left <= x; index++)
+            {
+                if (spans[index].Right > x)
+                {
+                    if (ReferenceEquals(spans[index].Region, target))
+                    {
+                        return false;
+                    }
+
+                    hasOtherOwner = true;
+                }
+            }
+
+            return hasOtherOwner;
+        }
+
+        private readonly record struct RasterRecordSource(
+            LabelingSegmentationObject Segment,
+            SegmentationGeometry.SegmentationMaskRegion Region,
+            RasterMaskPolygonService.RegionOwnership Ownership,
+            bool TrackExclusions,
+            List<int> OutsideOffsets = null,
+            HashSet<int> DuplicateOffsets = null);
 
         private static void WriteRasterMask(
             Bitmap target,
@@ -1188,6 +1828,17 @@ namespace MvcVisionSystem.Yolo
         public int ComponentIndex { get; set; } = -1;
         public int ZOrder { get; set; }
         public string LastStructuralOperation { get; set; } = "";
+        // Pairs of row-major pixel offset and length excluded from this object's class mask.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public List<int> RasterExclusionRuns { get; set; }
+        // Same-class PNG pixels outside the contour bounds, stored as offset/length pairs.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public List<int> RasterInclusionRuns { get; set; }
+        // Source foreground covered by a later class in the shared PNG, stored as offset/length pairs.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public List<int> RasterOcclusionRuns { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public int? RasterPixelCount { get; set; }
         public List<SegmentationPointRecord> Points { get; set; } = new List<SegmentationPointRecord>();
         public List<List<SegmentationPointRecord>> Cutouts { get; set; } = new List<List<SegmentationPointRecord>>();
     }

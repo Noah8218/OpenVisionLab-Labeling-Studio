@@ -59,6 +59,7 @@ namespace MvcVisionSystem
         private const double PreferredInitialShellWidth = 1920D;
         private const double PreferredInitialShellHeight = 1080D;
         private IInputElement commandPalettePreviousFocus;
+        private IInputElement c3dPreviousFocus;
         private readonly LabelingApplicationState applicationState = LabelingApplicationState.Inst;
         // Only annotation adapters use this override; the user's active Recipe/data are never replaced.
         private LabelingIntegrationReviewWorkflowService integrationReview;
@@ -564,7 +565,10 @@ namespace MvcVisionSystem
                     AdoptWorkspaceModel =(model, evaluation, reason) => modelCenterWorkflowAdapter.AdoptWorkspaceModel(model, reason, evaluation),
                     UndoWorkspaceAdoption = adoptionId => modelCenterWorkflowAdapter.UndoWorkspaceAdoption(adoptionId),
                     UiDispatcher = Dispatcher,
-                    ReviewWorkspaceLabels = path => { if (!IsWorkflowOperationRunning() && TryLoadImage(path)) workflowNavigationAdapter.EnterLabelingWorkbenchStartView(); },
+                    ReviewWorkspaceLabels = TryReviewWorkspaceLabels,
+                    ReturnToWorkspace = () => workflowNavigationAdapter?.TryReturnToModelComparisonWorkspace() == true,
+                    ActiveImagePathProvider = () => applicationState.ImageWorkspace.ActiveImagePath,
+                    RecipeNameProvider = GetCurrentRecipeName,
                     PendingTrainingBaselineWeightsPathProvider = () => pendingTrainingBaselineWeightsPath,
                     LastAutoAppliedTrainingWeightsPathProvider = () => lastAutoAppliedTrainingWeightsPath,
                     BuildCurrentTrainingWeightsComparison = () => modelCenterWorkflowAdapter.BuildCurrentTrainingWeightsComparison(),
@@ -759,7 +763,10 @@ namespace MvcVisionSystem
                     SetStatusBarSaveStatus = (isDirty, text, toolTip, statusKey) =>
                         StatusBarViewModel?.SetAnnotationSaveStatus(isDirty, text, toolTip, statusKey),
                     ApplyCanvasSaveState = presentation =>
-                        CanvasPanelViewModel?.ApplyAnnotationSaveStatePresentation(presentation),
+                    {
+                        CanvasPanelViewModel?.ApplyAnnotationSaveStatePresentation(presentation);
+                        RefreshPreviousBoxPresentation();
+                    },
                     ApplyObjectReviewSaveState = presentation =>
                         ObjectReviewViewModel?.SetLabelSaveState(
                             presentation.ObjectReviewStateKey,
@@ -783,7 +790,11 @@ namespace MvcVisionSystem
                     {
                         integrationReview?.ObserveAnnotationsSaved(applicationState.ImageWorkspace.ActiveImagePath);
                         displayWorkspaceAdapter?.InvalidateSavedGroundTruth();
-                        if (integrationReview == null) imageQueueReviewAdapter?.OnAnnotationsSaved(hadChanges);
+                        if (integrationReview == null)
+                        {
+                            modelComparisonWorkflowAdapter?.OnReviewAnnotationsSaved(applicationState.ImageWorkspace.ActiveImagePath, hadChanges);
+                            imageQueueReviewAdapter?.OnAnnotationsSaved(hadChanges);
+                        }
                         if (!isApplicationCloseApproved) candidateReviewStateAdapter?.UpdateCandidateActionState();
                     },
                     ExplicitNoObjectSelectionProvider = () => ShellViewModel.IsLabelingStageActive && ShellViewModel.IsAnnotationWorkflowVisible
@@ -858,7 +869,8 @@ namespace MvcVisionSystem
                         && !string.IsNullOrWhiteSpace(applicationState.ImageWorkspace.ActiveImagePath),
                     HasDirtyAnnotations = () => integrationReview == null && annotationDirtyState.IsDirty,
                     HasPendingCommitWork = HasPendingMaskStrokeCommitWork,
-                    TryLoadImage = path => TryLoadImage(path, populateQueue: true),
+                    TryLoadImage = path => TryLoadImage(path, populateQueue: true)
+                        && workflowNavigationAdapter.EnterLabelingWorkbenchStartView(),
                     ShowCrashRecoveryPrompt = ShowCrashRecoveryPromptDialog,
                     ShowRestoreFailureDialog = ShowCrashRecoveryRestoreFailureDialog,
                     AppendLog = AppendLog,
@@ -915,6 +927,8 @@ namespace MvcVisionSystem
                     IsApplicationCloseApproved = () => isApplicationCloseApproved,
                     PythonClientProcessRunningProvider = () => applicationState.ModelRuntime.PythonClientProcess?.IsRunning == true,
                     HasPendingTrainingWeightsRecipeSaveProvider = () => hasPendingTrainingWeightsRecipeSave,
+                    PendingTrainingBaselineWeightsPathProvider = () => pendingTrainingBaselineWeightsPath,
+                    ObjectReviewViewModel = viewModels.ObjectReviewViewModel,
                     EnsureProjectSettings = EnsureProjectSettings,
                     RefreshModelCenterDashboard = () => RefreshModelCenterDashboard(),
                     ApplyRuntimeCapabilities = communicationStatus => viewModels.YoloModelSettingsViewModel?.ApplyRuntimeCapabilities(
@@ -968,10 +982,12 @@ namespace MvcVisionSystem
                     PreviousPaletteCommand = viewModels.MenuViewModel.PreviousCommand,
                     ExecutePaletteCommand = viewModels.MenuViewModel.ExecuteSelectedCommand,
                     CancelFourPointBoxDraft = () => CancelFourPointBoxDraft(updateStatus: true),
-                    CancelPolygonDraft = () => annotationInputAdapter?.TryCancelPolygonDraft() == true,
+                    CancelPolygonDraft = () => (polygonAnnotationService.Points.Count > 0
+                            || smartMaskWorkflowAdapter?.CanCancelSmartMaskGeneration != true)
+                        && annotationInputAdapter?.TryCancelPolygonDraft() == true,
                     CancelSmartMaskGeneration = () =>
                     {
-                        if (smartMaskWorkflowService?.IsRunning != true)
+                        if (smartMaskWorkflowAdapter?.CanCancelSmartMaskGeneration != true)
                         {
                             return false;
                         }
@@ -1050,8 +1066,36 @@ namespace MvcVisionSystem
                 GetCurrentRecipeName,
                 () => applicationState.Data?.OutputRootPath,
                 ExecuteOpenDatasetHealthImageInEditor,
-                () => _ = LoadImageQueueFromRootAsync(applicationState.Data?.ProjectSettings?.ResolveImageRootPath() ?? string.Empty,
-                    applicationState.ImageWorkspace.ActiveImagePath));
+                afterImportApplied: () =>
+                {
+                    if (isApplicationCloseApproved) return;
+
+                    string activeImagePath = applicationState.ImageWorkspace.ActiveImagePath;
+                    bool refreshedActiveImage = !IsWorkflowOperationRunning()
+                        && integrationReview == null
+                        && !annotationDirtyState.IsDirty
+                        && !HasWorkflowDraft()
+                        && !candidateReviewState.HasPendingCandidates
+                        && applicationState.ImageWorkspace.ActiveImage != null
+                        && !applicationState.ImageWorkspace.ActiveImageSize.IsEmpty
+                        && File.Exists(activeImagePath)
+                        && TryLoadImage(
+                            activeImagePath,
+                            populateQueue: false,
+                            refreshQueueDetails: false,
+                            refreshActiveStatus: true,
+                            appendLoadLog: false);
+                    if (!refreshedActiveImage)
+                    {
+                        PopulateClassList();
+                    }
+
+                    _ = LoadImageQueueFromRootAsync(
+                        applicationState.Data?.ProjectSettings?.ResolveImageRootPath() ?? string.Empty,
+                        activeImagePath,
+                        loadFirstImage: false);
+                },
+                openLossTarget: ExecuteOpenLossTarget);
             patchCoreHeatmapWindowHost = new PatchCoreHeatmapWindowHost(
                 this,
                 () => viewModels.CandidateReviewViewModel?.ClosePatchCoreHeatmap());
@@ -1559,6 +1603,21 @@ namespace MvcVisionSystem
                     SelectedQueueItemProvider = () => ImageQueueViewModel?.SelectedQueueItem,
                     VisibleQueueItemsProvider = GetVisibleQueueItems,
                     OpenSelectionProvider = () => imageQueueReviewAdapter.GetOpenSelectedQueueSelection(),
+                    IsRecommendationMode = () => ImageQueueViewModel?.IsRecommendationMode == true,
+                    IsRecommendedQueueItem = item => ImageQueueViewModel?.IsRecommended(item) == true,
+                    RestoreRecommendationSelection = () => imageQueueReviewAdapter.RestoreRecommendationSelection(),
+                    LoadRecommendedImage = path =>
+                    {
+                        if (imageDecodeCacheService.TryTake(path, out CachedDecodedImage cachedImage))
+                            cachedImage.Dispose();
+
+                        return TryLoadImage(
+                            path,
+                            populateQueue: false,
+                            refreshQueueDetails: false,
+                            refreshActiveStatus: false,
+                            appendLoadLog: false);
+                    },
                     NavigationLoadOverrideProvider = () => imageQueueNavigationLoadOverride,
                     LoadAnomalyImage = path => TryLoadImage(
                         path,
@@ -1604,6 +1663,11 @@ namespace MvcVisionSystem
                 {
                     DataProvider = () => applicationState.Data,
                     PreviousImagePathProvider = () => imageQueueNavigationAdapter.GetPreviousImagePath(),
+                    ActiveImagePathProvider = () => applicationState.ImageWorkspace.ActiveImagePath,
+                    RecipeNameProvider = GetCurrentRecipeName,
+                    IsPreviousBoxBlocked = IsPreviousBoxTransferBlocked,
+                    SetPreviousBoxState = (searching, hasPreview) => CanvasPanelViewModel.SetPreviousBoxState(searching, hasPreview),
+                    RefreshPreviousBoxOverlay = RedrawReviewRois,
                     IsLabelingStageActive = () => ShellViewModel.IsLabelingStageActive && ShellViewModel.IsAnnotationWorkflowVisible,
                     IsOperationRunning = IsWorkflowOperationRunning,
                     HasWorkflowDraft = HasWorkflowDraft,
@@ -1629,6 +1693,7 @@ namespace MvcVisionSystem
                         ? string.Empty
                         : error,
                     RegisterAnnotationHistoryBeforeChange = action => RegisterAnnotationHistoryBeforeChange(action),
+                    RegisterPreviousBoxHistoryBeforeChange = action => annotationHistoryAdapter.RegisterPreviousBoxHistoryBeforeChange(action),
                     RedrawReviewRois = RedrawReviewRois,
                     RefreshObjectListWithSelection = RefreshObjectListWithSelection,
                     RefreshPolygonOverlays = RefreshPolygonOverlays,
@@ -1881,6 +1946,7 @@ namespace MvcVisionSystem
                     GetVisibleCandidateList = GetVisibleCandidateList,
                     IsCandidateConfirmable = IsCandidateConfirmable,
                     IsCandidateHighOverlap = IsCandidateHighOverlap,
+                    TryHandleSmartMaskConfirmation = smartMaskWorkflowAdapter.TryHandleSmartMaskConfirmation,
                     AppendLog = AppendLog,
                     AddCandidateReviewHistory = AddCandidateReviewHistory,
                     SetPythonStatus = SetPythonStatus,
@@ -2047,7 +2113,11 @@ namespace MvcVisionSystem
                         toolState.CanRedo,
                         toolState.UndoActionName,
                         toolState.RedoActionName),
-                    ApplyRecentHistory = actionNames => ObjectReviewViewModel?.SetEditHistory(actionNames)
+                    ApplyRecentHistory = actionNames => ObjectReviewViewModel?.SetEditHistory(actionNames),
+                    DirtyState = annotationDirtyState,
+                    IsUnlabeledBaseline = () => CanvasPanelViewModel.AnnotationSaveStatusKey == "Unlabeled",
+                    GetPreviousBoxUndoScope = ReadPreviousBoxUndoScope,
+                    RestoreUnlabeledBaseline = RestorePreviousBoxUnlabeledBaseline
                 });
             annotationHistoryWorkflowService = annotationHistoryAdapter.WorkflowService;
             annotationVisibilityAdapter = new AnnotationVisibilityAdapter(
@@ -2121,6 +2191,7 @@ namespace MvcVisionSystem
                     IsInferenceStageActiveProvider = () => ShellViewModel.IsInferenceStageActive,
                     ClassCatalogProvider = () => ClassCatalogViewModel.Classes.ToArray(),
                     LabelSuspicionOverlaysProvider = () => imageQueueReviewAdapter.GetLabelSuspicionOverlays(),
+                    PreviousBoxPreviewProvider = () => annotationProductivityAdapter.PreviousBoxPreview,
                     DataProvider = () => applicationState.Data,
                     ShowLabelNamesProvider = () => viewModels.LabelingPreferencesViewModel.ShowLabelNames,
                     ManualRois = manualRois,
@@ -2144,6 +2215,7 @@ namespace MvcVisionSystem
                         smartMaskWorkflowAdapter.TryGetCandidateEditSnapshot(out MaskCandidateEditSnapshot snapshot);
                         return snapshot;
                     },
+                    SmartMaskDifferenceProvider = () => smartMaskWorkflowAdapter.GetCorrectionDifference(),
                     SmartMaskCandidateEditAvailableProvider = () => smartMaskWorkflowAdapter.IsCandidateEditAvailableForRendering(),
                     SmartMaskCandidateRegionOperationProvider = () => smartMaskWorkflowAdapter.GetSmartMaskCandidateRegionOperation(),
                     FourPointBoxService = fourPointBoxService,
@@ -2284,6 +2356,7 @@ namespace MvcVisionSystem
                     CancelPendingIntelligentScissors = () => CancelPendingIntelligentScissors(updateStatus: false),
                     CancelObjectGroupSelection = () => CancelObjectGroupSelection(updateStatus: false),
                     ResetMaskStrokeStateForImageChange = ResetMaskStrokeStateForImageChange,
+                    CancelPreviousBox = () => annotationProductivityAdapter.CancelPreviousBox(reportStatus: false),
                     ResetSmartMaskCandidateEditBuffer = smartMaskWorkflowAdapter.ResetSmartMaskCandidateEditBuffer,
                     RefreshSmartMaskPresentation = () => smartMaskWorkflowAdapter.RefreshSmartMaskCommandState(OpenVisionLab.OpenVisionLanguageService.T("WpfShell.Status.SmartMask.ImageChanged")),
                     ClearAnnotationHistory = ClearAnnotationHistory,
@@ -2361,7 +2434,13 @@ namespace MvcVisionSystem
                     PrepareForImageChange = imageChangeStateAdapter.PrepareForImageChange,
                     EndTemporaryOriginalView = () => CanvasPanelViewModel?.EndTemporaryOriginalView(),
                     EndTemporaryPan = () => workflowNavigationAdapter?.EndTemporaryPan(),
-                    ResetForImageChange = imageChangeStateAdapter.ResetForImageChange,
+                    ResetForImageChange = () =>
+                    {
+                        imageChangeStateAdapter.ResetForImageChange();
+                        ModelComparisonWorkspaceViewModel comparison = viewModels.ModelComparisonWorkspaceViewModel;
+                        if (comparison.IsLabelReviewActive && !DatasetSetupPathService.PathsEqual(comparison.ReviewedImagePath, applicationState.ImageWorkspace.ActiveImagePath))
+                            modelComparisonWorkflowAdapter?.CancelWorkspaceLabelReview();
+                    },
                     UpdateDetectionResultOverlay = UpdateDetectionResultOverlay,
                     LoadSavedBoxAnnotationsForActiveImage = LoadSavedBoxAnnotationsForActiveImage,
                     LoadSavedSegmentationAnnotationsForActiveImage = LoadSavedSegmentationAnnotationsForActiveImage,
@@ -2486,6 +2565,34 @@ namespace MvcVisionSystem
                     ViewModels = viewModels
                 });
             DataContext = viewModels;
+            viewModels.C3DReviewViewModel.Configure(CanOpenC3DReview, ConfirmC3DDiscard, AppendLog,
+                () => new C3DReviewRecipe(GetCurrentRecipeName(), applicationState.Data?.ClassNamedList?
+                    .Select(item => (item?.Text, item?.IsArchived == true)).ToArray() ?? Array.Empty<(string, bool)>()),
+                () => fileDialogService.TryPickFile(this, OpenVisionLanguageService.T("WpfPointCloud.Title"),
+                    "PLY / PCD|*.ply;*.pcd", string.Empty, out string path) ? path : null);
+            viewModels.C3DReviewViewModel.ConfigureRejection(
+                draft => new C3DRejectionDialog(draft) { Owner = this }.ShowDialog() == true,
+                () => WpfMessageDialog.Show(this, new WpfMessageDialogOptions
+                {
+                    Title = OpenVisionLanguageService.T("WpfC3D.Title"),
+                    Message = OpenVisionLanguageService.T("WpfRejection.Failed"),
+                    Kind = WpfMessageDialogKind.Warning,
+                    Buttons = WpfMessageDialogButtons.OK
+                }));
+            viewModels.C3DReviewViewModel.Shapes.Configure(CaptureImageShapeSource, error =>
+            {
+                AppendLog(error);
+                WpfMessageDialog.Show(this, new WpfMessageDialogOptions
+                {
+                    Title = OpenVisionLanguageService.T("WpfImageShape.Title"),
+                    Message = OpenVisionLanguageService.T("WpfImageShape.OpenFailed"),
+                    Kind = WpfMessageDialogKind.Warning,
+                    Buttons = WpfMessageDialogButtons.OK
+                });
+            });
+            viewModels.C3DReviewViewModel.PropertyChanged += C3DReviewViewModel_PropertyChanged;
+            ShellViewModel.PropertyChanged += RefreshC3DOnWorkbenchChange;
+            LearningWorkflowViewModel.PropertyChanged += RefreshC3DOnWorkbenchChange;
             viewModels.LanguageViewModel.LanguageChanged += LanguageViewModel_LanguageChanged;
             ShellViewModel.WorkspaceLayoutSaveFailed += ShellViewModel_WorkspaceLayoutSaveFailed;
             ShellViewModel.WorkspaceLayoutReset += ShellViewModel_WorkspaceLayoutReset;
@@ -2581,7 +2688,7 @@ namespace MvcVisionSystem
                     CanGenerateCandidateBatch = () => !isApplicationCloseApproved && ShellViewModel.IsLabelingStageActive && !IsWorkflowOperationRunning(),
                     CandidateLabelingStageProvider = () => ShellViewModel.IsLabelingStageActive,
                     CandidateEvidenceOutputDirectoryProvider = () => Path.Combine(applicationState.Data.OutputRootPath, "RESULT", "ai-candidates"),
-                    HasUnsavedCandidateEditorChanges = () => annotationDirtyState.IsDirty || HasPendingMaskStrokeCommitWork(),
+
                     ImageQueueViewModelProvider = () => ImageQueueViewModel,
                     QueueCollectionViewProvider = () => imageQueueView,
                     CandidateSavedAnomalyThresholdProvider = artifact => modelComparisonWorkflowAdapter.GetSavedAnomalyThreshold(artifact),
@@ -2755,6 +2862,7 @@ namespace MvcVisionSystem
                     IsLabelingStageActive = () => ShellViewModel.IsLabelingStageActive && !ShellViewModel.IsRecipeLibraryVisible,
                     CompletePendingAnnotationEdits = () => { CompleteMaskAnnotationStroke(); FlushQueuedMaskStrokeCommits(); },
                     SetSaveAndNextGuidance = text => CanvasPanelViewModel.SetSaveAndNextGuidance(text),
+                    SetLocalizedSaveAndNextGuidance = (key, fileName) => CanvasPanelViewModel.SetSaveAndNextGuidance(key, fileName),
                     IsNoObjectSelected = () => CanvasPanelViewModel.IsNoObjectSelected,
                     MarkAnnotationsDirty = MarkAnnotationsDirty,
                     PendingCandidateCountProvider = () => pendingDetectionCandidates.Count,
@@ -2763,7 +2871,7 @@ namespace MvcVisionSystem
                     SaveCurrentEmptyAnnotations = SaveCurrentEmptyAnnotations,
                     MarkActiveImageNoCandidate = MarkActiveImageNoCandidate,
                     RefreshYoloTrainingStepCompletion = () => RefreshYoloTrainingStepCompletion(),
-                    TryOpenNextIncompleteQueueImageWithoutPath = () => TryOpenNextIncompleteQueueImage(),
+                    OpenNextIncompleteQueueImage = imageQueueNavigationAdapter.OpenNextIncompleteQueueImage,
                     FinishQueueCompletionAndGuideDatasetCheck = FinishQueueCompletionAndGuideDatasetCheck,
                     BuildLabelPathSummary = BuildLabelPathSummary,
                     AppendLog = AppendLog
@@ -3002,6 +3110,7 @@ namespace MvcVisionSystem
             MainCanvasView.SizeChanged += MainCanvasView_SizeChanged;
             InitializeImageQueuePanel();
             TryRestoreLastOpenedDatasetOnStartup();
+            yoloRuntimeStatusAdapter.RefreshLabelingInspectionModel();
             PopulateClassList();
             RefreshCandidateList();
             RefreshObjectList();
@@ -3064,7 +3173,8 @@ namespace MvcVisionSystem
                 return;
             }
 
-            if (!isApplicationCloseApproved && !TryApproveApplicationClose())
+            C3DReviewViewModel c3dReview = viewModels.C3DReviewViewModel;
+            if (!isApplicationCloseApproved && (!c3dReview.ConfirmClose(ConfirmC3DDiscard) || !TryApproveApplicationClose()))
             {
                 OVLog.Write(LogCategory.Main, LogLevel.Info, "종료 요청 보류: 종료 정책 미승인");
                 e.Cancel = true;
@@ -3076,10 +3186,31 @@ namespace MvcVisionSystem
         }
 
         private void ExecuteShellPreviewKeyDownCommand(KeyInputCommandArgs e)
-            => shellInputLifecycleAdapter?.ExecuteShellPreviewKeyDown(e);
+        {
+            C3DReviewViewModel review = viewModels.C3DReviewViewModel;
+            if (e?.Modifiers == ModifierKeys.None && e.Key is Key.Enter or Key.Space
+                && e.OriginalSource is Button button
+                && (ReferenceEquals(button.Command, review.OpenCommand) || ReferenceEquals(button.Command, review.OpenPointCloudCommand)
+                    || ReferenceEquals(button.Command, review.PreviousCommand)
+                    || ReferenceEquals(button.Command, review.Shapes.OpenCommand)))
+                return;
+            if (review.Shapes.IsActive && e != null && ImageShapePanelControl.RoutesToEditorInput(e))
+                return;
+            if (review.Is3DActive && e != null && C3DReviewPanelControl.RoutesToEditorInput(e))
+                return;
+            if (review.WorkbenchEnabled)
+                shellInputLifecycleAdapter?.ExecuteShellPreviewKeyDown(e);
+            else if (e != null)
+                review.HandleKeyDown(e);
+        }
 
         private void ExecuteShellPreviewKeyUpCommand(KeyInputCommandArgs e)
-            => shellInputLifecycleAdapter?.ExecuteShellPreviewKeyUp(e);
+        {
+            if (viewModels.C3DReviewViewModel.WorkbenchEnabled)
+                shellInputLifecycleAdapter?.ExecuteShellPreviewKeyUp(e);
+            else if (e != null)
+                viewModels.C3DReviewViewModel.HandleKeyUp(e);
+        }
 
         private void ExecuteShellDeactivatedCommand()
             => shellInputLifecycleAdapter?.ExecuteShellDeactivated();
@@ -3089,6 +3220,7 @@ namespace MvcVisionSystem
             // IsLoaded is a non-notifying CLR property; refresh its View-only DP bridge at the real lifecycle event.
             AnomalyDecisionNoticePopup.GetBindingExpression(TagProperty)?.UpdateTarget();
             shellInputLifecycleAdapter?.ExecuteLoaded();
+            _ = RefreshC3DReviewAsync();
         }
 
         private void ApplyDeferredShellStartup()
@@ -3120,6 +3252,9 @@ namespace MvcVisionSystem
 
         private void ExecuteClosedCommand()
         {
+            viewModels.C3DReviewViewModel.PropertyChanged -= C3DReviewViewModel_PropertyChanged;
+            ShellViewModel.PropertyChanged -= RefreshC3DOnWorkbenchChange;
+            LearningWorkflowViewModel.PropertyChanged -= RefreshC3DOnWorkbenchChange;
             StopIntegrationReviewInbox();
             try { CloseIntegrationReview(); }
             finally { shellInputLifecycleAdapter?.ExecuteClosed(); }
@@ -3135,6 +3270,7 @@ namespace MvcVisionSystem
             ShellViewModel?.RefreshLocalizedPresentation();
             viewModels.MenuViewModel.Refresh();
             ClassCatalogViewModel?.RefreshLocalizedPresentation();
+            viewModels.C3DReviewViewModel.Session?.RefreshLanguage();
             ObjectReviewViewModel?.RefreshLocalizedPresentation();
             ImageQueueViewModel?.RefreshLocalizedPresentation(imageQueueItems);
             StatusBarViewModel?.RefreshLocalizedPresentation();
@@ -3817,12 +3953,15 @@ namespace MvcVisionSystem
 
         private void ObjectReviewViewModel_MaskQualityPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(WpfObjectReviewPanelViewModel.IsRepairSelectedMaskQualityMarkerEnabled)
-                && ObjectReviewViewModel.MaskQualityMarkers.GroupBy(item => item.SegmentIndex).Any(group => !IsMaskQualitySourceCurrent(group.First())))
+            bool thresholdChanged = e.PropertyName is nameof(WpfObjectReviewPanelViewModel.SmallComponentMaximumArea)
+                or nameof(WpfObjectReviewPanelViewModel.HoleMaximumArea);
+            bool sourceChanged = e.PropertyName == nameof(WpfObjectReviewPanelViewModel.IsRepairSelectedMaskQualityMarkerEnabled)
+                && ObjectReviewViewModel.MaskQualityMarkers.GroupBy(item => item.SegmentIndex).Any(group => !IsMaskQualitySourceCurrent(group.First()));
+            if (thresholdChanged || sourceChanged)
             {
-                ObjectReviewViewModel.SetMaskQualityMarkers(Array.Empty<WpfMaskQualityMarkerItem>());
                 maskQualitySources.Clear();
                 maskQualityImageSnapshot = null;
+                ObjectReviewViewModel.SetMaskQualityMarkers(Array.Empty<WpfMaskQualityMarkerItem>());
                 RefreshPolygonOverlays();
             }
             else if (e.PropertyName == nameof(WpfObjectReviewPanelViewModel.SelectedMaskQualityMarker))
@@ -3940,6 +4079,7 @@ namespace MvcVisionSystem
 
         private void HandleProjectRecipeApplied(string recipeName, ProjectRecipeApplyResult result)
         {
+            if (result?.IsApplied == true) modelComparisonWorkflowAdapter?.CancelWorkspaceLabelReview();
             imageQueueReviewAdapter?.ResetLabelSuspicionReview();
             projectSettingsWorkflowAdapter.HandleProjectRecipeApplied(recipeName, result);
             if (result?.IsApplied == true) displayWorkspaceAdapter?.BeginReferenceSession();
@@ -4008,6 +4148,7 @@ namespace MvcVisionSystem
 
         private void CompleteProjectRecipeApply(string previousRecipeName, string recipeName)
         {
+            modelComparisonWorkflowAdapter?.CancelWorkspaceLabelReview();
             projectSettingsWorkflowAdapter.CompleteProjectRecipeApply(previousRecipeName, recipeName);
             displayWorkspaceAdapter?.BeginReferenceSession();
         }
@@ -4094,10 +4235,95 @@ namespace MvcVisionSystem
             finally { integrationReviewInboxStarting = false; }
         }
 
+        internal Task RefreshC3DReviewAsync()
+            => viewModels.C3DReviewViewModel.RefreshAsync(integrationReviewInbox, IsC3DReviewStage());
+
+        private void RefreshC3DOnWorkbenchChange(object sender, PropertyChangedEventArgs e)
+        {
+            if ((IsLoaded || integrationReviewInbox != null) && e.PropertyName is nameof(WpfLabelingShellViewModel.IsLabelingStageActive)
+                or nameof(WpfLabelingShellViewModel.IsAnnotationWorkflowVisible)
+                or nameof(WpfLabelingShellViewModel.IsRecipeLibraryVisible)
+                or nameof(WpfLearningWorkflowPanelViewModel.SelectedDatasetPurposeMode))
+                _ = RefreshC3DReviewAsync();
+        }
+
+        private ImageShapeSource CaptureImageShapeSource()
+        {
+            var workspace = applicationState.ImageWorkspace;
+            var project = applicationState.Data;
+            if (integrationReview != null || isApplicationCloseApproved || !ShellViewModel.IsLabelingStageActive
+                || !ShellViewModel.IsAnnotationWorkflowVisible || ShellViewModel.IsRecipeLibraryVisible
+                || IsAnomalyDatasetPurpose() || IsWorkflowOperationRunning() || HasWorkflowDraft()
+                || viewModels.MenuViewModel.IsShellDialogOpen || CanvasPanelViewModel.IsDisplayAdjustmentOpen
+                || CanvasPanelViewModel.IsTemporaryOriginalView || workflowNavigationAdapter.IsTemporaryPanActive
+                || project?.ClassNamedList == null || workspace.ActiveImage == null || workspace.ActiveImageSize.IsEmpty
+                || string.IsNullOrWhiteSpace(workspace.ActiveImagePath))
+                return null;
+
+            var classes = project.ClassNamedList.Select(item => (Name: item?.Text, IsArchived: item?.IsArchived == true)).ToArray();
+            if (!classes.Any(item => !item.IsArchived && !string.IsNullOrWhiteSpace(item.Name)))
+                return null;
+            return new ImageShapeSource(workspace.ActiveImage, workspace.ActiveImagePath, workspace.ActiveImageSize,
+                GetCurrentRecipeName(), classes, CanvasPanelViewModel.SelectedLabelClass?.CanonicalIndex ?? -1);
+        }
+
+        private bool IsC3DReviewStage()
+            => integrationReview == null && !isApplicationCloseApproved
+                && ShellViewModel.IsLabelingStageActive && ShellViewModel.IsAnnotationWorkflowVisible
+                && !ShellViewModel.IsRecipeLibraryVisible && IsSegmentationDatasetPurposeActive();
+
+        private bool CanOpenC3DReview()
+            => IsC3DReviewStage() && !IsWorkflowOperationRunning() && !HasWorkflowDraft()
+                && !viewModels.MenuViewModel.IsShellDialogOpen && !CanvasPanelViewModel.IsDisplayAdjustmentOpen
+                && !CanvasPanelViewModel.IsTemporaryOriginalView
+                && workflowNavigationAdapter.IsTemporaryPanActive != true;
+
+        private void C3DReviewViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            C3DReviewViewModel review = viewModels.C3DReviewViewModel;
+            if (e.PropertyName == nameof(C3DReviewViewModel.IsOpening) && review.IsOpening && !review.IsActive)
+                c3dPreviousFocus = Keyboard.FocusedElement;
+            if (e.PropertyName == nameof(C3DReviewViewModel.IsActive) && review.IsActive)
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                {
+                    if (review.Shapes.IsActive)
+                        ImageShapePanelControl.FocusClose();
+                    else if (review.Is3DActive)
+                        C3DReviewPanelControl.FocusClose();
+                }));
+            if (e.PropertyName == nameof(C3DReviewViewModel.WorkbenchEnabled) && review.WorkbenchEnabled && c3dPreviousFocus != null)
+            {
+                IInputElement previous = c3dPreviousFocus;
+                c3dPreviousFocus = null;
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                {
+                    if (review.WorkbenchEnabled && !isApplicationCloseApproved)
+                        previous.Focus();
+                }));
+            }
+        }
+
+        private bool ConfirmC3DDiscard()
+            => WpfMessageDialog.Show(this, new WpfMessageDialogOptions
+            {
+                Title = OpenVisionLanguageService.T(viewModels.C3DReviewViewModel.Shapes.IsActive ? "WpfImageShape.Title"
+                    : viewModels.C3DReviewViewModel.IsPointCloudActive ? "WpfPointCloud.Title" : "WpfC3D.Title"),
+                Message = OpenVisionLanguageService.T("WpfC3D.ConfirmDiscard"),
+                Kind = WpfMessageDialogKind.Warning,
+                Buttons = WpfMessageDialogButtons.OKCancel,
+                DefaultResult = WpfMessageDialogResult.Cancel,
+                PrimaryButtonText = OpenVisionLanguageService.T("WpfC3D.Discard"),
+                SecondaryButtonText = OpenVisionLanguageService.T("Common.Cancel"),
+                MaxWidth = 520
+            }) == WpfMessageDialogResult.OK;
+
         private void IntegrationReviewInboxTick(object sender, EventArgs e)
         {
-            if (integrationReviewInbox == null || integrationReview != null || !IsLoaded || IsWorkflowOperationRunning()
-                || viewModels.MenuViewModel.IsShellDialogOpen) return;
+            if (integrationReviewInbox == null)
+                return;
+            _ = RefreshC3DReviewAsync();
+            if (integrationReview != null || !IsLoaded || IsWorkflowOperationRunning()
+                || viewModels.C3DReviewViewModel.BlocksAutomaticReview || viewModels.MenuViewModel.IsShellDialogOpen) return;
             // A request arriving before the operator's Recipe is ready remains discoverable.
             if (applicationState.Data?.ClassNamedList?.Count is not > 0
                 || GetCurrentDatasetPurpose() is not (LabelingDatasetPurpose.ObjectDetection or LabelingDatasetPurpose.Segmentation)) return;
@@ -4125,6 +4351,7 @@ namespace MvcVisionSystem
         private void StopIntegrationReviewInbox()
         {
             integrationReviewInboxClosed = true;
+            viewModels.C3DReviewViewModel.Dispose();
             if (integrationReviewInboxTimer != null)
             {
                 integrationReviewInboxTimer.Stop();
@@ -4147,7 +4374,7 @@ namespace MvcVisionSystem
         {
             Dispatcher.VerifyAccess();
             error = string.Empty;
-            if (integrationReview != null || !IsLoaded || IsWorkflowOperationRunning())
+            if (integrationReview != null || !IsLoaded || IsWorkflowOperationRunning() || viewModels.C3DReviewViewModel.BlocksAutomaticReview)
                 return ReportIntegrationReviewError(OpenVisionLab.OpenVisionLanguageService.T("WpfIntegrationReview.RecoveryUnavailable"), out error);
             WorkflowTransitionApproval approval = workflowTransitionAdapter.TryApprove(OpenVisionLab.OpenVisionLanguageService.T("WpfIntegrationReview.RecoverAction"), replacesRecipe: true);
             if (!approval.IsAllowed || !workflowTransitionAdapter.ApplyDiscard(approval)
@@ -4192,7 +4419,7 @@ namespace MvcVisionSystem
         {
             Dispatcher.VerifyAccess();
             error = string.Empty;
-            if (integrationReview != null || !IsLoaded || IsWorkflowOperationRunning())
+            if (integrationReview != null || !IsLoaded || IsWorkflowOperationRunning() || viewModels.C3DReviewViewModel.BlocksAutomaticReview)
                 return ReportIntegrationReviewError(OpenVisionLab.OpenVisionLanguageService.T("WpfIntegrationReview.BeginUnavailable"), out error);
 
             WorkflowTransitionApproval approval = workflowTransitionAdapter.TryApprove(OpenVisionLab.OpenVisionLanguageService.T("WpfIntegrationReview.BeginAction"), replacesRecipe: true);
@@ -4543,7 +4770,10 @@ namespace MvcVisionSystem
             => candidateReviewStateAdapter.UpdateCandidateActionState();
 
         private void UpdateCanvasCommandButtons()
-            => candidateReviewStateAdapter.UpdateCanvasCommandButtons();
+        {
+            candidateReviewStateAdapter.UpdateCanvasCommandButtons();
+            RefreshPreviousBoxPresentation();
+        }
 
         private string BuildCandidateConfirmDisabledHintText(YoloWorkerSmokeCandidate candidate)
             => candidateReviewStateAdapter.BuildCandidateConfirmDisabledHintText(candidate);
@@ -4609,6 +4839,19 @@ namespace MvcVisionSystem
 
         private void ExecuteNextCandidateCommand()
             => candidateReviewActionAdapter.ExecuteNextCandidateCommand();
+
+        private bool TryReviewWorkspaceLabels(string path)
+        {
+            if (isApplicationCloseApproved || integrationReview != null || !ShellViewModel.IsModelComparisonStageActive
+                || ShellViewModel.IsRecipeLibraryVisible || IsWorkflowOperationRunning() || HasWorkflowDraft()
+                || annotationDirtyState.IsDirty || candidateReviewState.HasPendingCandidates
+                || CandidateReviewViewModel.IsModelErrorReviewActive)
+            {
+                return false;
+            }
+
+            return workflowNavigationAdapter.TryOpenComparisonImageForLabeling(() => TryLoadImage(path));
+        }
 
         private void ExecuteOpenModelComparisonExampleCommand(WpfModelComparisonReviewExample example)
             => candidateReviewActionAdapter.ExecuteOpenModelComparisonExampleCommand(example);
@@ -4896,7 +5139,10 @@ namespace MvcVisionSystem
 
         #region ImageChangeStateAdapterFacade
         private void ClearActiveImageAfterQueueReset()
-            => imageChangeStateAdapter.ClearAfterQueueReset();
+        {
+            imageChangeStateAdapter.ClearAfterQueueReset();
+            modelComparisonWorkflowAdapter?.CancelWorkspaceLabelReview();
+        }
         #endregion
 
         #region ImageLoadWorkflowAdapterFacade
@@ -5292,10 +5538,11 @@ namespace MvcVisionSystem
                     OpenVisionLab.OpenVisionLanguageService.T("WpfCrashRecovery.RestoreBoundary") + " " +
                     OpenVisionLab.OpenVisionLanguageService.T("WpfCrashRecovery.RecoveryBoundary"),
                 Kind = WpfMessageDialogKind.Warning,
-                Buttons = WpfMessageDialogButtons.YesNo,
-                DefaultResult = WpfMessageDialogResult.No,
+                Buttons = WpfMessageDialogButtons.YesNoCancel,
+                DefaultResult = WpfMessageDialogResult.Cancel,
                 PrimaryButtonText = OpenVisionLab.OpenVisionLanguageService.T("WpfCrashRecovery.Restore"),
                 SecondaryButtonText = OpenVisionLab.OpenVisionLanguageService.T("WpfCrashRecovery.Discard"),
+                TertiaryButtonText = OpenVisionLab.OpenVisionLanguageService.T("WpfCrashRecovery.Later"),
                 MaxWidth = 660D
             });
         }
@@ -6139,6 +6386,7 @@ namespace MvcVisionSystem
         {
             workflowNavigationAdapter?.UpdateYoloCommandButtons();
             batchDetectionWorkflowAdapter?.RefreshCandidateCommandState();
+            RefreshPreviousBoxPresentation();
         }
 
         private void ScheduleDisplayAdjustmentRefresh()
@@ -6309,6 +6557,67 @@ namespace MvcVisionSystem
         private void RefreshCanvasWorkflowContext()
         {
             canvasWorkflowContextPresenter.Refresh();
+            RefreshPreviousBoxPresentation();
+        }
+
+        private bool CanShowPreviousBoxTransfer()
+            => ShellViewModel?.IsLabelingStageActive == true
+                && ShellViewModel.IsAnnotationWorkflowVisible
+                && !ShellViewModel.IsRecipeLibraryVisible
+                && GetCurrentDatasetPurpose() == LabelingDatasetPurpose.ObjectDetection;
+
+        private bool IsPreviousBoxWorkspaceUnavailable()
+            => isApplicationCloseApproved || integrationReview != null || !CanShowPreviousBoxTransfer()
+                || CanvasPanelViewModel?.IsDisplayAdjustmentEnabled != true || CanvasPanelViewModel.IsTemporaryOriginalView
+                || ShellViewModel.IsInferenceResultReadOnly || annotationLoadState.IsSaveBlocked
+                || HasWorkflowDraft() || IsWorkflowOperationRunning();
+
+        private bool IsPreviousBoxTransferBlocked()
+            => IsPreviousBoxWorkspaceUnavailable() || annotationDirtyState.IsDirty
+                || CanvasPanelViewModel.AnnotationSaveStatusKey != "Unlabeled" || CanvasPanelViewModel.IsNoObjectSelected
+                || candidateReviewState.HasPendingCandidates || candidateReviewState.ConfirmedCount > 0
+                || manualRois.Count > 0 || manualSegments.Count > 0;
+
+        private object ReadPreviousBoxUndoScope()
+        {
+            if (IsPreviousBoxWorkspaceUnavailable() || CanvasPanelViewModel.IsNoObjectSelected
+                || candidateReviewState.HasPendingCandidates || candidateReviewState.ConfirmedCount > 0 || manualSegments.Count > 0
+                || ObjectReviewViewModel.Objects.Any(item => item.IsLocked))
+                return null;
+
+            var image = applicationState.ImageWorkspace;
+            WpfImageQueueItem item = FindImageQueueItem(image.ActiveImagePath);
+            YoloImageReviewStatus review = imageQualityReviewWorkflowService.GetOrCreate(item?.ImagePath ?? image.ActiveImagePath);
+            if (review is not { ReviewState: YoloImageReviewState.Unreviewed, QualityReviewState: YoloImageQualityReviewState.Unreviewed }
+                || review.LabelStatus?.HasLabelFile == true || review.DetectionCandidateCount != 0)
+                return null;
+
+            return PreviousBoxTransferService.ReadUnlabeledTargetIdentity(
+                AnnotationProjectData, GetCurrentRecipeName(), image.ActiveImagePath, image.ActiveImageSize);
+        }
+
+        private void RestorePreviousBoxUnlabeledBaseline()
+        {
+            annotationSaveStateAdapter.MarkAnnotationsUnlabeled();
+            DiscardCrashRecoveryJournal();
+
+            WpfImageQueueItem item = FindImageQueueItem(applicationState.ImageWorkspace.ActiveImagePath);
+            if (item != null)
+                ApplyReviewStatusToItem(item, imageQualityReviewWorkflowService.GetOrCreate(item.ImagePath));
+
+            RefreshImageQueueViewAfterItemStateChange();
+            UpdateImageQueueStatusText();
+        }
+
+        private void RefreshPreviousBoxPresentation()
+        {
+            if (annotationProductivityAdapter == null || CanvasPanelViewModel == null)
+                return;
+
+            annotationProductivityAdapter.InvalidatePreviousBoxIfNeeded();
+            bool visible = CanShowPreviousBoxTransfer();
+            bool allowed = visible && !IsPreviousBoxTransferBlocked();
+            CanvasPanelViewModel.SetPreviousBoxAvailability(visible, allowed);
         }
 
         private void RefreshCanvasAnnotationToolScope()
@@ -6348,6 +6657,9 @@ namespace MvcVisionSystem
                 ExecuteNoObjectSelectionChanged = selected => annotationWorkflowCommandAdapter.ExecuteNoObjectSelectionChanged(selected),
                 ExecuteSaveAndNextCommand = ExecuteSaveAndNextCommand,
                 ExecuteImportPreviousLabelsCommand = ExecuteImportPreviousLabelsCommand,
+                FindPreviousBoxAsync = annotationProductivityAdapter.FindPreviousBoxAsync,
+                ApplyPreviousBox = () => annotationProductivityAdapter.ApplyPreviousBox(),
+                CancelPreviousBox = annotationProductivityAdapter.CancelPreviousBox,
                 ShowClassCatalogWorkflowView = ShowClassCatalogWorkflowView,
                 CancelFourPointBoxDraft = updateStatus => CancelFourPointBoxDraft(updateStatus),
                 SelectClassCatalogClass = className => ClassCatalogViewModel?.SelectClass(className),
@@ -6369,6 +6681,9 @@ namespace MvcVisionSystem
                 ExecuteApplySmartMaskCandidateCommand = ExecuteApplySmartMaskCandidateCommand,
                 ExecuteNextSmartMaskInstanceCommand = ExecuteNextSmartMaskInstanceCommand,
                 ExecuteSelectSmartMaskCandidateVersionCommand = ExecuteSelectSmartMaskCandidateVersionCommand,
+                ExecuteNavigateSmartMaskCorrectionCommand = smartMaskWorkflowAdapter.ExecuteNavigateSmartMaskCorrection,
+                ExecuteSelectSmartMaskCorrectionVariant = smartMaskWorkflowAdapter.ExecuteSelectSmartMaskCorrectionVariant,
+                ExecuteSetSmartMaskLocalCorrection = smartMaskWorkflowAdapter.ExecuteSetSmartMaskLocalCorrection,
                 ExecuteSetSmartMaskAutoContourMode = ExecuteSetSmartMaskAutoContourMode,
                 ExecuteSetSmartMaskPolygonDetailCommand = ExecuteSetSmartMaskPolygonDetailCommand,
                 ExecuteUndoSmartMaskCandidateEdit = ExecuteUndoSmartMaskCandidateEdit,
@@ -6525,6 +6840,7 @@ namespace MvcVisionSystem
                  ProjectConfigSaved = projectSettingsWorkflowAdapter.HandleProjectConfigSaved,
                  ProjectRecipeApplied = (recipeName, result) =>
                  {
+                     if (result?.IsApplied == true) modelComparisonWorkflowAdapter?.CancelWorkspaceLabelReview();
                      projectSettingsWorkflowAdapter.HandleProjectRecipeApplied(recipeName, result);
                      if (result?.IsApplied == true) displayWorkspaceAdapter?.BeginReferenceSession();
                  },
@@ -6724,6 +7040,34 @@ namespace MvcVisionSystem
 
         private int GetCanvasLabelObjectCount()
             => manualRois.Count + GetVisibleManualSegmentCount() + confirmedDetectionCandidates.Count;
+
+        private bool ExecuteOpenLossTarget(DatasetInterchangeLossTarget target)
+        {
+            if (IsWorkflowOperationRunning() || integrationReview != null || annotationDirtyState.IsDirty || HasWorkflowDraft()
+                || candidateReviewState.HasPendingCandidates || projectSettingsEditorAdapter?.HasUnsavedSettings == true
+                || ObjectReviewViewModel.IsGroupSelectionMode || viewModels.ModelComparisonWorkspaceViewModel.IsAdoptionConfirmationOpen
+                || viewModels.MenuViewModel.IsCommandPaletteOpen) return false;
+
+            string path = ObjectMetadataPersistenceService.ResolveLossImage(target, imageQueueItems.Select(item => item.ImagePath), applicationState.Data);
+            if (path == null || !TryLoadImage(path, populateQueue: false)
+                || !string.Equals(applicationState.ImageWorkspace.ActiveImagePath, path, StringComparison.OrdinalIgnoreCase)) return false;
+
+            var match = ObjectMetadataPersistenceService.FindLossObject(target, manualRois, manualRoiClassNames, manualSegments);
+            if (match == null) return false;
+            var row = ObjectReviewViewModel.Objects.FirstOrDefault(item => item.Payload is WpfObjectReviewItemRef source
+                && source.Source == match.Source && source.Index == match.Index);
+            if (row?.IsEnabled != true || !workflowNavigationAdapter.EnterLabelingWorkbenchStartView()) return false;
+            if (!GetVisibleQueueItems().Any(item => string.Equals(item.ImagePath, path, StringComparison.OrdinalIgnoreCase)))
+                ImageQueueViewModel.ResetQueueFiltersCommand.Execute(null);
+            SelectImageQueueItem(path);
+            if (!row.IsMetadataFilterMatch) ObjectReviewViewModel.ResetMetadataFilterCommand.Execute(null);
+            RefreshObjectListWithSelection(match);
+            if (!TryGetSelectedObjectReviewItem(out var selected) || selected.Source != match.Source || selected.Index != match.Index) return false;
+            if (MainCanvasViewModel != null) ExecuteObjectSelectionChangedCommand(ObjectReviewViewModel.SelectedObject);
+            ObjectReviewPanelControl.ShowLossMetadata();
+            return ShellViewModel.IsLabelingStageActive
+                && string.Equals(applicationState.ImageWorkspace.ActiveImagePath, path, StringComparison.OrdinalIgnoreCase);
+        }
 
         private bool ExecuteOpenDatasetHealthImageInEditor(string imagePath)
         {
@@ -7556,7 +7900,9 @@ namespace MvcVisionSystem
                 runUnexecutedTarget: () => _ = batchDetectionWorkflowAdapter.ExecuteInferenceWorkspaceBatchCommandAsync(onlyUnexecuted: true),
                 canRunUnexecutedTarget: () => ShellViewModel.IsInferenceStageActive && ImageQueueViewModel.IsBatchDetectEnabled && ShellViewModel.IsInferenceTargetEnabled
                     && !imageDetectionWorkflowService.IsDetecting && !batchDetectionWorkflowService.IsRunning
-                    && imageQueueItems.Any(item => !ShellViewModel.HasCompletedInferenceResult(item.ImagePath)));
+                    && imageQueueItems.Any(item => !ShellViewModel.HasCompletedInferenceResult(item.ImagePath)),
+                getTrialUnavailableReasonKey: model => DetectionWorkflowAdapter.GetTrialUnavailableReasonKey(
+                    applicationState.Data?.ProjectSettings?.PythonModel, model));
             CandidateReviewViewModel.ConfigureModelErrorReview(
                 quality =>
                 {
@@ -7598,7 +7944,7 @@ namespace MvcVisionSystem
                     CandidateReviewViewModel.Candidates.FirstOrDefault(row => ReferenceEquals(row.Payload, candidate))),
                 selectedPredictionProvider: () => candidateReviewStateAdapter.GetSelectedCandidate(),
                 classCatalogProvider: () => ClassCatalogViewModel.Classes.ToArray(),
-                sendResultToLabeling: workflowNavigationAdapter.TrySendInferenceResultsToLabeling,
+                sendResultToLabeling: (entry, confidence) => workflowNavigationAdapter.TrySendInferenceResultsToLabeling(entry, confidence) ? candidateReviewState.PendingCount : (int?)null,
                 exportDeferredResults: buildCsv => fileDialogService.TrySaveUtf8Text(this, OpenVisionLanguageService.T("WpfInference.Export.Title"), "CSV (*.csv)|*.csv", buildCsv, "inference-results.csv", ".csv"));
             batchDetectionWorkflowAdapter.ConfigureCandidateWorkflow();
             ImageQueueViewModel.ConfigureInferencePresentation(ShellViewModel.InferenceResultReview.Find, ShellViewModel.InferenceResultReview.GetDecisionProjection,
@@ -7610,6 +7956,7 @@ namespace MvcVisionSystem
             imageQueueReviewAdapter.ConfigureLabelSuspicionReview();
             ShellViewModel.ConfigureWorkflowStageChanged(stage =>
             {
+                if (stage != WpfShellWorkflowStage.Labeling) modelComparisonWorkflowAdapter?.CancelWorkspaceLabelReview();
                 displayWorkspaceAdapter?.RefreshReferenceDisplay();
                 if (stage == WpfShellWorkflowStage.Labeling)
                 {

@@ -9,9 +9,12 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace MvcVisionSystem
 {
@@ -36,8 +39,11 @@ namespace MvcVisionSystem
         private Action addSourceFolder = () => { };
         private readonly RelayCommand addSourceFolderCommand;
         private bool isRefreshing;
+        private bool catalogMembershipChanged;
         private bool disposed;
+        private const int BackgroundSplitCheckMinimum = 10_000;
         private YoloDatasetSplitOverlapSummary splitOverlap;
+        private SplitOverlapRequest splitOverlapRequest;
         private Action<string> assignSplit = _ => { };
         private Action<string> openImage = _ => { };
         private readonly RelayCommand<string> assignSplitCommand;
@@ -125,12 +131,12 @@ namespace MvcVisionSystem
         public int TotalCount => source.Count;
         public int UnworkedCount => source.Count(item => !HasRecordedWork(item));
         public int RejectedCount => source.Count(item => item.QualityReviewState == YoloImageQualityReviewState.NeedsFix);
-        public int ReviewedCount => source.Count(item => HasSavedGroundTruth(item) && item.QualityReviewState == YoloImageQualityReviewState.Reviewed);
+        public int ReviewedCount => source.Count(ImageQueueFilterService.IsReviewedQueueItem);
         public int TrainCount => source.Count(item => item.DatasetSplit == "train");
         public int ValidCount => source.Count(item => item.DatasetSplit == "valid");
         public int TestCount => source.Count(item => item.DatasetSplit == "test");
         public int ExcludedCount => source.Count(item => item.DatasetSplit == "excluded");
-        public int TestCompletedCount => source.Count(item => item.DatasetSplit == "test" && HasSavedGroundTruth(item));
+        public int TestCompletedCount => source.Count(item => item.DatasetSplit == "test" && HasCurrentGroundTruth(item));
         public string TrainShare => $"{TrainCount}*";
         public string ValidShare => $"{ValidCount}*";
         public string TestShare => $"{TestCount}*";
@@ -249,11 +255,14 @@ namespace MvcVisionSystem
 
         internal void AttachCatalog(ObservableCollection<WpfImageQueueItem> catalog)
         {
+            ArgumentNullException.ThrowIfNull(catalog);
+            InvalidateSplitOverlap();
             source.CollectionChanged -= OnCatalogChanged;
             foreach (WpfImageQueueItem item in subscribedItems) item.PropertyChanged -= OnItemChanged;
             subscribedItems.Clear();
-            source = catalog ?? throw new ArgumentNullException(nameof(catalog));
+            source = catalog;
             source.CollectionChanged += OnCatalogChanged;
+            catalogMembershipChanged = true;
             items = new ListCollectionView(source) { Filter = item => Matches((WpfImageQueueItem)item) };
             OnPropertyChanged(nameof(Items));
             RefreshRows();
@@ -277,7 +286,13 @@ namespace MvcVisionSystem
 
         internal void SetContext(LabelingProjectData data, string imageRoot, IReadOnlyDictionary<string, int> classCounts, int unavailableFolders = 0)
         {
-            if (!ReferenceEquals(project, data)) { ClearSelection(); CancelSplitSettings(); SetOperationStatus(string.Empty); splitOverlap = null; }
+            if (!ReferenceEquals(project, data))
+            {
+                ClearSelection();
+                CancelSplitSettings();
+                SetOperationStatus(string.Empty);
+                InvalidateSplitOverlap();
+            }
             project = data;
             unavailableSourceFolderCount = unavailableFolders;
             if (IsAnomalyPurpose && selectedFilter?.Key == "noobj") selectedFilter = Filters[0];
@@ -315,6 +330,80 @@ namespace MvcVisionSystem
             OnPropertyChanged(nameof(HasSplitOverlap));
         }
 
+        internal Task RefreshSplitOverlapAsync(Func<bool> isCurrent)
+        {
+            if (disposed || !isCurrent()) return Task.CompletedTask;
+
+            // Split settings and observable rows belong to the UI thread.
+            (string Path, string Split)[] images = source.Select(item => (item.ImagePath, item.DatasetSplit)).ToArray();
+            if (splitOverlapRequest is { } pending && pending.SourceRoot == sourceRoot
+                && pending.Images.AsSpan().SequenceEqual(images))
+            {
+                return pending.Completion;
+            }
+
+            InvalidateSplitOverlap();
+            if (images.Length < BackgroundSplitCheckMinimum)
+            {
+                SetSplitOverlap(YoloDatasetSplitQualityService.BuildAssignmentSummary(images, CancellationToken.None));
+                return Task.CompletedTask;
+            }
+
+            var request = new SplitOverlapRequest(images, sourceRoot);
+            splitOverlapRequest = request;
+            request.Completion = CompleteSplitOverlapAsync(request, isCurrent, Dispatcher.CurrentDispatcher);
+            return request.Completion;
+        }
+
+        private async Task CompleteSplitOverlapAsync(SplitOverlapRequest request, Func<bool> isCurrent, Dispatcher dispatcher)
+        {
+            CancellationToken token = request.Cancellation.Token;
+            try
+            {
+                YoloDatasetSplitOverlapSummary result = await Task.Run(
+                    () => YoloDatasetSplitQualityService.BuildAssignmentSummary(request.Images, token), token).ConfigureAwait(false);
+                await dispatcher.InvokeAsync(() =>
+                {
+                    if (!ReferenceEquals(splitOverlapRequest, request)) return;
+
+                    splitOverlapRequest = null;
+                    request.Cancellation.Dispose();
+                    if (!disposed && isCurrent()) SetSplitOverlap(result);
+                }, DispatcherPriority.Background, token).Task.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested || dispatcher.HasShutdownStarted) { }
+        }
+
+        private void InvalidateSplitOverlap()
+        {
+            SplitOverlapRequest previous = splitOverlapRequest;
+            splitOverlapRequest = null;
+            if (previous != null)
+            {
+                previous.Cancellation.Cancel();
+                previous.Cancellation.Dispose();
+            }
+
+            if (splitOverlap != null) SetSplitOverlap(null);
+        }
+
+        private sealed class SplitOverlapRequest
+        {
+            internal SplitOverlapRequest((string Path, string Split)[] images, string sourceRoot)
+            {
+                Images = images;
+                SourceRoot = sourceRoot;
+            }
+
+            internal (string Path, string Split)[] Images { get; }
+
+            internal string SourceRoot { get; }
+
+            internal CancellationTokenSource Cancellation { get; } = new();
+
+            internal Task Completion { get; set; }
+        }
+
         internal void ShowAssignmentResult(int count, string split) => SetOperationStatus("Assigned", count, YoloDatasetSplitService.NormalizeAssignmentSplit(split));
         internal void ShowAssignmentFailure(string error) => SetOperationStatus("AssignFailed", error ?? string.Empty);
 
@@ -335,19 +424,42 @@ namespace MvcVisionSystem
         private static bool MatchesStatus(WpfImageQueueItem item, string key) => key switch
         {
             "todo" => !HasRecordedWork(item),
-            "labeled" => HasSavedGroundTruth(item) && item.QualityReviewState == YoloImageQualityReviewState.Unreviewed,
-            "reviewed" => HasSavedGroundTruth(item) && item.QualityReviewState == YoloImageQualityReviewState.Reviewed,
+            "labeled" => ImageQueueFilterService.IsReviewPendingQueueItem(item),
+            "reviewed" => ImageQueueFilterService.IsReviewedQueueItem(item),
             "rejected" => item.QualityReviewState == YoloImageQualityReviewState.NeedsFix,
             "noobj" => item.HasSavedNoObjectLabel,
             _ => true
         };
 
-        private static bool HasRecordedWork(WpfImageQueueItem item) => item.QualityReviewState == YoloImageQualityReviewState.NeedsFix || HasSavedGroundTruth(item);
+        private static bool HasRecordedWork(WpfImageQueueItem item) => item.QualityReviewState == YoloImageQualityReviewState.NeedsFix || HasCurrentGroundTruth(item);
 
-        private static bool HasSavedGroundTruth(WpfImageQueueItem item) => item.IsAnomalyReviewItem
-            ? item.AnomalyReviewState != AnomalyImageReviewState.Unreviewed : item.HasSavedLabelFile;
+        private static bool HasCurrentGroundTruth(WpfImageQueueItem item) => !item.IsSaveRequired && ImageQueueFilterService.HasSavedGroundTruth(item);
 
-        private void OnCatalogChanged(object sender, NotifyCollectionChangedEventArgs e) => RefreshRows();
+        private void OnCatalogChanged(object sender, NotifyCollectionChangedEventArgs e)
+        {
+            InvalidateSplitOverlap();
+            catalogMembershipChanged = true;
+            RefreshRows();
+        }
+
+        private void RefreshCatalogMembership()
+        {
+            catalogMembershipChanged = false;
+            var currentItems = source.ToHashSet();
+            subscribedItems.RemoveWhere(item =>
+            {
+                if (currentItems.Contains(item)) return false;
+
+                item.PropertyChanged -= OnItemChanged;
+                return true;
+            });
+            foreach (WpfImageQueueItem item in currentItems)
+            {
+                if (subscribedItems.Add(item)) item.PropertyChanged += OnItemChanged;
+            }
+
+            selectedPaths.IntersectWith(currentItems.Select(item => item.ImagePath));
+        }
 
         internal void ApplyItemUpdates(Action apply)
         {
@@ -368,16 +480,12 @@ namespace MvcVisionSystem
             isRefreshing = true;
             try
             {
-                foreach (WpfImageQueueItem old in subscribedItems.Where(item => !source.Contains(item)).ToArray())
-                {
-                    old.PropertyChanged -= OnItemChanged;
-                    subscribedItems.Remove(old);
-                }
-                selectedPaths.RemoveWhere(path => !source.Any(item => string.Equals(item.ImagePath, path, StringComparison.OrdinalIgnoreCase)));
+                if (catalogMembershipChanged) RefreshCatalogMembership();
+
+                var selectSplit = YoloDatasetSplitService.BuildSplitLookup(settings);
                 foreach (WpfImageQueueItem item in source)
                 {
-                    if (subscribedItems.Add(item)) item.PropertyChanged += OnItemChanged;
-                    item.DatasetSplit = YoloDatasetSplitService.SelectModesForImage(Path.GetFileNameWithoutExtension(item.ImagePath), settings).First();
+                    item.DatasetSplit = selectSplit(Path.GetFileNameWithoutExtension(item.ImagePath));
                     item.IsDatasetGridSelected = selectedPaths.Contains(item.ImagePath);
                 }
                 foreach (DatasetWorkspaceFilterItem filter in Filters) filter.Update(source.Count(item => MatchesStatus(item, filter.Key)), IsAnomalyPurpose);
@@ -490,6 +598,7 @@ namespace MvcVisionSystem
         {
             if (disposed) return;
             disposed = true;
+            InvalidateSplitOverlap();
             WpfLocalizationViewModel.Instance.LanguageChanged -= OnLanguageChanged;
             source.CollectionChanged -= OnCatalogChanged;
             foreach (WpfImageQueueItem item in subscribedItems) item.PropertyChanged -= OnItemChanged;

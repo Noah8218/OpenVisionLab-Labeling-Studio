@@ -316,7 +316,7 @@
                                 </DockPanel>
                                 <Button Style="{StaticResource RecipeSecondaryButtonStyle}" Height="24" MinHeight="24" FontSize="12" Padding="8,2" HorizontalAlignment="Left" Command="{Binding ShellViewModel.OpenDatasetHealthCommand}" Content="{Binding LanguageViewModel[WpfDatasetWorkspace.CheckDetails]}" />
                                 <StackPanel Visibility="{Binding DatasetWorkspaceViewModel.HasLabelSuspicionImages, Converter={StaticResource DatasetBooleanToVisibility}}" Margin="0,10,0,0">
-                                    <TextBlock Text="{Binding DatasetWorkspaceViewModel.LabelSuspicionCheckText}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" FontSize="12" />
+                                    <TextBlock Text="{Binding DatasetWorkspaceViewModel.LabelSuspicionCheckText}" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" FontSize="12" />
                                     <Button x:Name="DatasetLabelSuspicionReviewButton" AutomationProperties.AutomationId="DatasetLabelSuspicionReviewButton" Command="{Binding DatasetWorkspaceViewModel.OpenLabelSuspicionReviewCommand}" Content="{Binding DatasetWorkspaceViewModel.LabelSuspicionReviewText}" Style="{StaticResource RecipeSecondaryButtonStyle}" HorizontalAlignment="Left" Margin="0,6,0,0" />
                                 </StackPanel>
                             </StackPanel>

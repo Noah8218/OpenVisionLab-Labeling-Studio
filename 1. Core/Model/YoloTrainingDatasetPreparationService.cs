@@ -39,6 +39,41 @@ namespace MvcVisionSystem._1._Core
             if (selected.GroupBy(image => Path.GetFileNameWithoutExtension(image.ImagePath), StringComparer.OrdinalIgnoreCase).Any(group => group.Count() != 1))
                 throw new InvalidDataException("Training images must have distinct file names.");
 
+            cancellationToken.ThrowIfCancellationRequested();
+            var groupSources = DatasetSplitAssignmentService.LoadGroupSources(source);
+            var filesByName = current.Files.Where(file => file.Kind is "image" or "label" or "segment" or "mask")
+                .ToLookup(file => Path.GetFileNameWithoutExtension(file.RelativePath), StringComparer.OrdinalIgnoreCase);
+            var pending = new List<(YoloDatasetSplitImage Image, string Split, RecipeDatasetVersionFile ImageFile, RecipeDatasetVersionFile[] Files)>();
+            foreach (TrainingDatasetImageSelection image in selected)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string name = Path.GetFileNameWithoutExtension(image.ImagePath);
+                string split = YoloDatasetSplitService.NormalizeStandardSplit(image.Split);
+                RecipeDatasetVersionFile[] files = filesByName[name].Where(file => file.Split == split || file.Split == "source").ToArray();
+                RecipeDatasetVersionFile imageFile = files.Where(file => file.Kind == "image").OrderBy(file => file.Split == "source" ? 1 : 0).FirstOrDefault();
+                if (imageFile == null || (source.ProjectSettings.DatasetPurpose != LabelingDatasetPurpose.AnomalyDetection && !files.Any(file => file.Kind is "label" or "segment" or "mask")))
+                    throw new InvalidDataException("Saved image or Ground Truth is missing: " + name);
+                string sourceImage = imageFile.Split == "source"
+                    ? source.ProjectSettings.AdditionalImageRootPaths?.Count > 0 ? image.ImagePath : Path.Combine(source.ProjectSettings.ResolveImageRootPath(), imageFile.RelativePath)
+                    : Path.Combine(source.OutputRootPath, imageFile.RelativePath);
+                pending.Add((new YoloDatasetSplitImage
+                {
+                    ImageName = name, ImagePath = sourceImage, SourceSha256 = imageFile.Sha256,
+                    GroupKeys = DatasetSplitAssignmentService.GetGroupKeys(groupSources, imageFile.Sha256, image.ImagePath, sourceImage)
+                }, split, imageFile, files));
+            }
+            var splits = pending.ToDictionary(item => item.Image, item => item.Split);
+            foreach (var group in YoloDatasetSplitService.BuildConnectedGroups(splits.Keys, DatasetSplitAssignmentService.GetMetadataGroupBridges(groupSources)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var distinctSplits = group.GroupBy(image => splits[image]).ToArray();
+                if (distinctSplits.Length < 2) continue;
+                bool identical = group.GroupBy(image => image.SourceSha256, StringComparer.OrdinalIgnoreCase)
+                    .Any(items => items.Select(image => splits[image]).Distinct().Skip(1).Any());
+                string reason = identical ? "Identical image content crosses training splits." : "A known source group crosses training splits.";
+                throw new InvalidDataException(reason + " " + string.Join(", ", distinctSplits.Select(split => $"{split.Key}: {split.First().ImagePath}")));
+            }
+
             var serializer = new XmlSerializer(typeof(LabelingProjectData));
             using var configuration = new MemoryStream();
             serializer.Serialize(configuration, source); configuration.Position = 0;
@@ -50,25 +85,16 @@ namespace MvcVisionSystem._1._Core
                 { ImageName = Path.GetFileNameWithoutExtension(image.ImagePath), Split = YoloDatasetSplitService.NormalizeStandardSplit(image.Split) }).ToList();
             Directory.CreateDirectory(inputRoot);
             var capturedImages = new List<string>();
-            foreach (TrainingDatasetImageSelection image in selected)
+            foreach (var input in pending)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string name = Path.GetFileNameWithoutExtension(image.ImagePath);
-                string split = YoloDatasetSplitService.NormalizeStandardSplit(image.Split);
-                RecipeDatasetVersionFile[] files = current.Files.Where(file => Path.GetFileNameWithoutExtension(file.RelativePath).Equals(name, StringComparison.OrdinalIgnoreCase)
-                    && (file.Split == split || file.Split == "source") && file.Kind is "image" or "label" or "segment" or "mask").ToArray();
-                RecipeDatasetVersionFile imageFile = files.Where(file => file.Kind == "image").OrderBy(file => file.Split == "source" ? 1 : 0).FirstOrDefault();
-                if (imageFile == null || (source.ProjectSettings.DatasetPurpose != LabelingDatasetPurpose.AnomalyDetection && !files.Any(file => file.Kind is "label" or "segment" or "mask")))
-                    throw new InvalidDataException("Saved image or Ground Truth is missing: " + name);
-                foreach (RecipeDatasetVersionFile file in files.Where(file => file.Kind != "image"))
+                foreach (RecipeDatasetVersionFile file in input.Files.Where(file => file.Kind != "image"))
                     CopyCapturedFile(Path.Combine(source.OutputRootPath, file.RelativePath), Path.Combine(inputRoot, file.RelativePath), file.Sha256, file.Length, cancellationToken);
-                string sourceImage = imageFile.Split == "source"
-                    ? source.ProjectSettings.AdditionalImageRootPaths?.Count > 0 ? image.ImagePath : Path.Combine(source.ProjectSettings.ResolveImageRootPath(), imageFile.RelativePath)
-                    : Path.Combine(source.OutputRootPath, imageFile.RelativePath);
-                string canonicalImage = Path.Combine(inputRoot, "data", split, "images", Path.GetFileName(sourceImage));
-                CopyCapturedFile(sourceImage, canonicalImage, imageFile.Sha256, imageFile.Length, cancellationToken);
+                string sourceImage = input.Image.ImagePath;
+                string canonicalImage = Path.Combine(inputRoot, "data", input.Split, "images", Path.GetFileName(sourceImage));
+                CopyCapturedFile(sourceImage, canonicalImage, input.ImageFile.Sha256, input.ImageFile.Length, cancellationToken);
                 string capturedImage = Path.Combine(capturedData.ProjectSettings.ImageRootPath, Path.GetFileName(sourceImage));
-                CopyCapturedFile(canonicalImage, capturedImage, imageFile.Sha256, imageFile.Length, cancellationToken);
+                CopyCapturedFile(canonicalImage, capturedImage, input.ImageFile.Sha256, input.ImageFile.Length, cancellationToken);
                 capturedImages.Add(capturedImage);
             }
 
@@ -112,6 +138,8 @@ namespace MvcVisionSystem._1._Core
             RecipeDatasetVersionSnapshot inputVersion = RecipeDatasetVersionService.CreateSnapshot(capturedData);
             if (!string.Equals(RecipeDatasetVersionService.CreateSnapshot(source).ContentSha256, current.ContentSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The dataset changed while training input was being copied.");
+            if (groupSources.Any(sourceGroup => DatasetSplitAssignmentService.ReadGroupSourceHash(YoloDatasetSourceGroupService.GetSidecarPath(sourceGroup.Root)) != sourceGroup.Sha256))
+                throw new InvalidDataException("A source-group sidecar changed while training input was being copied.");
             if (reviewHash.Length > 0)
             {
                 using var reviewStream = new FileStream(qualityReviewPath, FileMode.Open, FileAccess.Read, FileShare.Read);

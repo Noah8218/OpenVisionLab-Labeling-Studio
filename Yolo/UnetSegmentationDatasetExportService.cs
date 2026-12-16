@@ -18,6 +18,9 @@ namespace MvcVisionSystem.Yolo
     /// </summary>
     public static class UnetSegmentationDatasetExportService
     {
+        // Class indices are limited to 1..254. Reserve 255 for already counted conflicts.
+        private const byte OverlappingClasses = byte.MaxValue;
+
         private static readonly string[] DatasetModes =
         {
             YoloDatasetSplitService.TrainMode,
@@ -282,7 +285,7 @@ namespace MvcVisionSystem.Yolo
             byte[] segmentValues = null;
             if (File.Exists(segmentPath))
             {
-                if (!TryBuildMaskFromSegmentJson(segmentPath, imageSize, classes, out segmentValues, out error))
+                if (!TryBuildMaskFromSegmentJson(segmentPath, imageSize, classes, maskValues, out segmentValues, out error))
                 {
                     error = "U-Net export cannot use segment annotation " + segmentPath + ": " + error;
                     return false;
@@ -372,6 +375,7 @@ namespace MvcVisionSystem.Yolo
             string segmentPath,
             Size imageSize,
             IReadOnlyList<UnetClassContractItem> classes,
+            byte[] classMask,
             out byte[] values,
             out string error)
         {
@@ -400,6 +404,11 @@ namespace MvcVisionSystem.Yolo
                 return false;
             }
 
+            if (annotation.Polygons.Any(record => record?.RasterPixelCount != null))
+            {
+                return TryBuildMaskFromEditableRaster(annotation, segmentPath, imageSize, classes, classMask, values, out error);
+            }
+
             int overlapPixelCount = 0;
             foreach (SegmentationPolygonRecord record in annotation.Polygons)
             {
@@ -407,34 +416,66 @@ namespace MvcVisionSystem.Yolo
                 {
                     return false;
                 }
-                if (record?.Points == null || record.Points.Count < 3)
+                if (record.Points == null || record.Points.Count < 3 || record.Points.Any(point => point == null))
                 {
-                    error = "segment polygon has fewer than three points";
+                    error = "segment polygon has fewer than three valid points";
                     return false;
                 }
 
-                byte[] polygonValues = RasterizePolygonRecord(record, imageSize);
-                if (!polygonValues.Any(value => value != 0))
+                bool canonicalRaster = annotation.Version == 3
+                    && string.Equals(record.GeometryType, "RasterMask", StringComparison.OrdinalIgnoreCase);
+                byte[] polygonValues = RasterizePolygonRecord(record, imageSize, canonicalRaster);
+                if (record.RasterExclusionRuns != null || record.RasterInclusionRuns != null || record.RasterOcclusionRuns != null)
+                {
+                    if (!canonicalRaster || annotation.ImageWidth != imageSize.Width || annotation.ImageHeight != imageSize.Height)
+                    {
+                        error = "raster pixel runs require a canonical raster with matching image dimensions";
+                        return false;
+                    }
+
+                    List<Point> points = SegmentationGeometry.NormalizePolygon(
+                        record.Points.Select(point => new Point(point.X, point.Y)), imageSize, minimumDistance: 1);
+                    if (points.Count < 3
+                        || !ApplyValidatedRasterRuns(record, record.RasterExclusionRuns, points, imageSize, classMask, polygonValues, insideBounds: true)
+                        || !ApplyValidatedRasterRuns(record, record.RasterInclusionRuns, points, imageSize, classMask, polygonValues, insideBounds: false))
+                    {
+                        error = "raster pixel runs do not match the class mask and record bounds";
+                        return false;
+                    }
+
+                    if (record.RasterOcclusionRuns != null)
+                    {
+                        if (!YoloSegmentationAnnotationService.ValidateRasterOcclusionRuns(annotation, record, points, imageSize, classMask, classes.Count))
+                        {
+                            error = "raster pixel runs do not identify a valid occlusion in the class mask";
+                            return false;
+                        }
+
+                        // The final class-index PNG covers an earlier object's exact pixels.
+                        // Record those conflicts even when the saved contours omit the cells.
+                        List<int> runs = record.RasterOcclusionRuns;
+                        for (int run = 0; run < runs.Count; run += 2)
+                        {
+                            int end = runs[run] + runs[run + 1];
+                            for (int index = runs[run]; index < end; index++)
+                            {
+                                if (values[index] != OverlappingClasses)
+                                {
+                                    overlapPixelCount++;
+                                    values[index] = OverlappingClasses;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (record.RasterOcclusionRuns == null && !polygonValues.Any(value => value != 0))
                 {
                     error = "segment polygon has no pixels inside the source image";
                     return false;
                 }
 
-                for (int index = 0; index < values.Length; index++)
-                {
-                    if (polygonValues[index] == 0)
-                    {
-                        continue;
-                    }
-                    if (values[index] != 0 && values[index] != classValue)
-                    {
-                        overlapPixelCount++;
-                    }
-                    else
-                    {
-                        values[index] = classValue;
-                    }
-                }
+                overlapPixelCount += MergeClassPixels(polygonValues, classValue, values);
             }
 
             if (overlapPixelCount > 0)
@@ -444,6 +485,94 @@ namespace MvcVisionSystem.Yolo
             }
 
             return true;
+        }
+
+        private static bool TryBuildMaskFromEditableRaster(
+            SegmentationAnnotationFile annotation,
+            string segmentPath,
+            Size imageSize,
+            IReadOnlyList<UnetClassContractItem> classes,
+            byte[] classMask,
+            byte[] values,
+            out string error)
+        {
+            if (classMask == null)
+            {
+                error = "raster pixel records require a class mask PNG";
+                return false;
+            }
+
+            foreach (SegmentationPolygonRecord record in annotation.Polygons)
+            {
+                if (!TryResolveClassValue(record, classes, out _, out error))
+                {
+                    return false;
+                }
+            }
+
+            var labels = classes.Select(item => new LabelClass { Text = item.Name }).ToArray();
+            IReadOnlyDictionary<string, List<LabelingSegmentationObject>> objects;
+            try
+            {
+                objects = YoloSegmentationAnnotationService.LoadEditableRasterObjects(
+                    annotation, segmentPath, string.Empty, labels, imageSize, classMask);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                error = "raster pixel records are invalid: " + ex.Message;
+                return false;
+            }
+
+            int overlapPixelCount = 0;
+            foreach (UnetClassContractItem item in classes)
+            {
+                if (!objects.TryGetValue(item.Name, out List<LabelingSegmentationObject> classObjects))
+                {
+                    continue;
+                }
+
+                foreach (LabelingSegmentationObject itemMask in classObjects)
+                {
+                    overlapPixelCount += MergeClassPixels(itemMask.MaskData, (byte)item.Index, values);
+                }
+            }
+
+            if (overlapPixelCount > 0)
+            {
+                error = $"different classes overlap in {overlapPixelCount} mask pixels";
+                return false;
+            }
+            if (!values.AsSpan().SequenceEqual(classMask))
+            {
+                error = "raster pixel records do not cover the class mask PNG exactly";
+                return false;
+            }
+
+            error = string.Empty;
+            return true;
+        }
+
+        private static int MergeClassPixels(byte[] foreground, byte classValue, byte[] values)
+        {
+            int newlyOverlapping = 0;
+            for (int index = 0; index < values.Length; index++)
+            {
+                if (foreground[index] == 0 || values[index] == OverlappingClasses)
+                {
+                    continue;
+                }
+                if (values[index] != 0 && values[index] != classValue)
+                {
+                    newlyOverlapping++;
+                    values[index] = OverlappingClasses;
+                }
+                else
+                {
+                    values[index] = classValue;
+                }
+            }
+
+            return newlyOverlapping;
         }
 
         private static bool TryResolveClassValue(
@@ -473,7 +602,34 @@ namespace MvcVisionSystem.Yolo
             return true;
         }
 
-        private static byte[] RasterizePolygonRecord(SegmentationPolygonRecord record, Size imageSize)
+        private static bool ApplyValidatedRasterRuns(
+            SegmentationPolygonRecord record,
+            List<int> runs,
+            IReadOnlyList<Point> points,
+            Size imageSize,
+            byte[] classMask,
+            byte[] polygonValues,
+            bool insideBounds)
+        {
+            if (runs == null)
+            {
+                return true;
+            }
+            if (!YoloSegmentationAnnotationService.ValidateRasterRuns(record, runs, points, imageSize, classMask, insideBounds))
+            {
+                return false;
+            }
+
+            byte value = insideBounds ? (byte)0 : byte.MaxValue;
+            for (int i = 0; i < runs.Count; i += 2)
+            {
+                Array.Fill(polygonValues, value, runs[i], runs[i + 1]);
+            }
+
+            return true;
+        }
+
+        private static byte[] RasterizePolygonRecord(SegmentationPolygonRecord record, Size imageSize, bool canonicalRaster)
         {
             using var bitmap = new Bitmap(imageSize.Width, imageSize.Height, PixelFormat.Format24bppRgb);
             using (Graphics graphics = Graphics.FromImage(bitmap))
@@ -481,17 +637,33 @@ namespace MvcVisionSystem.Yolo
             using (var eraseBrush = new SolidBrush(Color.Black))
             {
                 graphics.Clear(Color.Black);
-                graphics.FillPolygon(fillBrush, record.Points.Select(point => new Point(point.X, point.Y)).ToArray());
+                graphics.FillPolygon(fillBrush, GetFillPolygon(record.Points, canonicalRaster));
                 foreach (List<SegmentationPointRecord> cutout in record.Cutouts ?? new List<List<SegmentationPointRecord>>())
                 {
-                    if (cutout?.Count >= 3)
+                    if (cutout?.Count >= 3 && cutout.All(point => point != null))
                     {
-                        graphics.FillPolygon(eraseBrush, cutout.Select(point => new Point(point.X, point.Y)).ToArray());
+                        graphics.FillPolygon(eraseBrush, GetFillPolygon(cutout, canonicalRaster));
                     }
                 }
             }
 
             return ReadBitmapValues(bitmap, requireGrayscale: false, out _);
+        }
+
+        private static Point[] GetFillPolygon(List<SegmentationPointRecord> points, bool canonicalRaster)
+        {
+            if (!canonicalRaster)
+            {
+                return points.Select(point => new Point(point.X, point.Y)).ToArray();
+            }
+
+            // RasterMask stores the rightmost and bottommost pixel indices. FillPolygon uses
+            // the grid edges of those cells, including for the boundary of a cutout.
+            int lastColumn = points.Max(point => point.X);
+            int lastRow = points.Max(point => point.Y);
+            return points.Select(point => new Point(
+                point.X == lastColumn && lastColumn < int.MaxValue ? lastColumn + 1 : point.X,
+                point.Y == lastRow && lastRow < int.MaxValue ? lastRow + 1 : point.Y)).ToArray();
         }
 
         private static byte[] ReadBitmapValues(Bitmap source, bool requireGrayscale, out string error)

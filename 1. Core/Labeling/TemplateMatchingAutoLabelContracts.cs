@@ -16,6 +16,8 @@ namespace MvcVisionSystem._1._Core
         public bool UseCanny { get; set; }
         public int CannyLow { get; set; } = 50;
         public int CannyHigh { get; set; } = 150;
+
+        internal int CandidateLimit => Math.Clamp(MaximumCandidates, 1, 200);
     }
 
     public sealed class TemplateMatchingAutoLabelResult
@@ -24,6 +26,7 @@ namespace MvcVisionSystem._1._Core
         public string Message { get; set; } = string.Empty;
         public TimeSpan Elapsed { get; set; }
         public IReadOnlyList<YoloWorkerSmokeCandidate> Candidates { get; set; } = Array.Empty<YoloWorkerSmokeCandidate>();
+        internal bool CandidateLimitReached { get; set; }
     }
 
     public sealed class TemplateMatchingBatchAutoLabelItemResult

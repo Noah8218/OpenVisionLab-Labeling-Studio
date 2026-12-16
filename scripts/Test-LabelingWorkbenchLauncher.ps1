@@ -46,11 +46,12 @@ function Assert-Rejected([string]$name, [string]$message, [hashtable]$arguments)
 }
 
 # Empty files are path fixtures, not runnable applications. CheckOnly must never start them.
-$debug = Add-ExecutableFixture 'artifacts\run\Debug\OpenVisionLab.LabelingStudio.exe'
-$publish = Add-ExecutableFixture "artifacts\publish\Release\win-x64\$version\OpenVisionLab.LabelingStudio.exe"
+$debug = Add-ExecutableFixture 'artifacts\run\Debug\OpenVisionLab Labeling Studio.exe'
+$publish = Add-ExecutableFixture "artifacts\publish\Release\win-x64\$version\OpenVisionLab Labeling Studio.exe"
+$legacy = Add-ExecutableFixture "artifacts\publish\Release\win-x64\$version\OpenVisionLab.LabelingStudio.exe"
 $custom = Add-ExecutableFixture 'custom bundle\OpenVisionLab.LabelingStudio.exe'
 $local = Add-ExecutableFixture 'local bundle\OpenVisionLab.LabelingStudio.exe'
-$unrelated = Add-ExecutableFixture 'artifacts\publish\Release\win-x64\99.99.99\OpenVisionLab.LabelingStudio.exe'
+$unrelated = Add-ExecutableFixture 'artifacts\publish\Release\win-x64\99.99.99\OpenVisionLab Labeling Studio.exe'
 $exampleHash = (Get-FileHash -LiteralPath $examplePath).Hash
 Push-Location $otherWorkingDirectory
 try {
@@ -65,6 +66,8 @@ try {
     if ((Get-FileHash -LiteralPath $localPath).Hash -ne $localHash) { throw 'Local configuration was changed' }
     Remove-Item -LiteralPath $localPath
     Remove-Item -LiteralPath $publish
+    Assert-Rejected 'current bundle does not fall back to a legacy apphost' 'Published app not found' @{AppMode='Publish'}
+    Remove-Item -LiteralPath $legacy
     Assert-Rejected 'missing current bundle does not fall back to old/other versions' 'Published app not found' @{AppMode='Publish'}
     Assert-Rejected 'preflight rejects runtime side effects' '-CheckOnly cannot be combined' @{StartYolo=$true}
     if ((Get-FileHash -LiteralPath $examplePath).Hash -ne $exampleHash) { throw 'Example configuration was changed' }

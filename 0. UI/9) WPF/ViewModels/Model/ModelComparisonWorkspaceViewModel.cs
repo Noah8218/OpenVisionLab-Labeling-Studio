@@ -62,6 +62,7 @@ namespace MvcVisionSystem
         private ImageSource candidatePreview;
         private IReadOnlyList<Color> classColors = Array.Empty<Color>();
         private string previewError = string.Empty;
+        private ModelComparisonImagePair previewErrorImage;
         private string status = string.Empty;
         private string statusKey = string.Empty;
         private object[] statusArguments = Array.Empty<object>();
@@ -69,6 +70,8 @@ namespace MvcVisionSystem
         private bool isAdopting;
         private string adoptionReason = string.Empty;
         private ModelComparisonWorkspaceRow adoptionRow;
+        private (string Version, string ContentHash, string Engine, LabelingDatasetPurpose Purpose) adoptionContext;
+        private (string TrainingRunId, string CandidateId, string WeightsPath, string ArtifactPath, string ReportPath, string ReportHash, string ReportWeightsHash) adoptionBaseline, adoptionCandidate;
         private string undoAdoptionId = string.Empty;
         private string undoNoticeModelName = string.Empty;
         private bool isAdoptionUndoNoticeVisible;
@@ -77,6 +80,12 @@ namespace MvcVisionSystem
         private Action<ModelComparisonWorkspaceRow, string> adoptModel = (_, _) => { };
         private Action<ModelComparisonImagePair, bool> loadPreview = (_, _) => { };
         private Action<string> reviewLabels = _ => { };
+        private Action<string, string, string> openLabelReview;
+        private string reviewedDecisionErrorKind = string.Empty;
+        private Action returnFromLabelReview;
+        private string reviewedImagePath = string.Empty;
+        private readonly HashSet<string> previousEvaluationImagePaths = new(StringComparer.OrdinalIgnoreCase);
+        private bool isLabelReviewActive;
         private Action<string> undoAdoption = _ => { };
         private readonly RelayCommand runCommand;
         private readonly RelayCommand adoptCommand;
@@ -94,10 +103,13 @@ namespace MvcVisionSystem
             SortCommand = new RelayCommand<string>(key => { sortKey = key; RefreshRows(); }, key => CanChooseModels && MetricKeys.Contains(key));
             runCommand = new RelayCommand(() => { if (!isReadOnlyDisplayContext) runComparison(); }, () => CanRunComparison);
             adoptCommand = new RelayCommand(BeginAdoption, () => CanAdoptModel);
-            confirmAdoptionCommand = new RelayCommand(ConfirmAdoption, () => !isReadOnlyDisplayContext && isAdoptionConfirmationOpen && !isBusy && !isAdopting && !string.IsNullOrWhiteSpace(AdoptionReason));
+            confirmAdoptionCommand = new RelayCommand(ConfirmAdoption, CanConfirmAdoption);
             undoAdoptionCommand = new RelayCommand(UndoAdoption, () => CanUndoAdoption);
             CancelAdoptionCommand = new RelayCommand(CancelAdoption, () => isAdoptionConfirmationOpen && !isBusy && !isAdopting);
-            reviewLabelsCommand = new RelayCommand(() => { if (!isReadOnlyDisplayContext) reviewLabels(SelectedImage.ImagePath); }, () => !isReadOnlyDisplayContext && CanChooseModels && SelectedImage != null);
+            reviewLabelsCommand = new RelayCommand(OpenSelectedImageForLabelReview,
+                () => CanStartLabelReview && !IsRuleTab && SelectedImage != null && ImageView.Contains(SelectedImage));
+            ReturnFromLabelReviewCommand = new RelayCommand(() => returnFromLabelReview?.Invoke(),
+                () => !disposed && IsLabelReviewActive && !IsBusy);
             ReevaluateCommand = new RelayCommand<ModelComparisonWorkspaceRow>(Reevaluate, row => !isReadOnlyDisplayContext && CanChooseModels && canRun && SelectedVersion == currentVersion && Models.Any(other => other != row && CanEvaluatePair(other, row)));
             ShowRuleCommand = new RelayCommand<ModelComparisonWorkspaceRow>(row => { if (row != null) SelectedRuleModel = row; IsRuleTab = true; }, _ => !disposed && HasModels && CanChooseModels);
             ShowPerformanceCommand = new RelayCommand(() => IsRuleTab = false);
@@ -106,7 +118,8 @@ namespace MvcVisionSystem
             EvaluateDecisionRuleCommand = new RelayCommand(() => { if (evaluateDecisionRule != null) evaluateDecisionRule(FindRuleRun()); else { ruleOperationError = "RuleNeedsEvaluation"; RefreshRulePresentation(); } }, () => CanEditDecisionRule && FindRuleRun() != null && evaluateDecisionRule != null);
             RestoreDecisionRuleCommand = new RelayCommand(RestoreDecisionRule, () => CanEditDecisionRule);
             UndoDecisionRuleSaveCommand = new RelayCommand(() => undoDecisionRule?.Invoke(FindRuleRun()), () => CanEditDecisionRule && undoDecisionRule != null && FindRuleRun()?.DecisionRuleUndoAvailable == true);
-            OpenDecisionErrorImageCommand = new RelayCommand<ModelDecisionErrorImage>(image => reviewLabels(image.ImagePath), image => CanChooseModels && !isReadOnlyDisplayContext && image != null);
+            OpenDecisionErrorImageCommand = new RelayCommand<ModelDecisionErrorImage>(OpenDecisionImageForLabelReview,
+                image => CanStartLabelReview && IsRuleTab && image != null);
             DefaultDecisionRuleCommand = new RelayCommand(() => { SetRuleDraft(CreateDefaultRule()); ruleDirty = true; RefreshRulePresentation(); }, () => CanEditDecisionRule);
             ZeroMissDecisionRuleCommand = new RelayCommand(() =>
             {
@@ -165,6 +178,29 @@ namespace MvcVisionSystem
         public ICommand CancelAdoptionCommand { get; }
         public ICommand UndoAdoptionCommand => undoAdoptionCommand;
         public ICommand ReviewLabelsCommand => reviewLabelsCommand;
+        public ICommand ReturnFromLabelReviewCommand { get; }
+        public bool IsLabelReviewActive => isLabelReviewActive;
+        public string ReviewedImagePath => reviewedImagePath;
+        public string LabelReviewText => IsLabelReviewActive ? Format("ReviewingImage", System.IO.Path.GetFileName(ReviewedImagePath)) : string.Empty;
+        public bool HasPreviousEvaluation => previousEvaluationImagePaths.Count > 0;
+        public string PreviousEvaluationText
+        {
+            get
+            {
+                int count = previousEvaluationImagePaths.Count;
+                if (count == 0)
+                    return string.Empty;
+                if (count == 1)
+                    return Format("PreviousEvaluation", System.IO.Path.GetFileName(previousEvaluationImagePaths.First()));
+
+                string currentPath = IsRuleTab ? ReviewedImagePath : SelectedImage?.ImagePath;
+                if (!string.IsNullOrEmpty(currentPath) && previousEvaluationImagePaths.Contains(System.IO.Path.GetFullPath(currentPath))
+                    && (!IsRuleTab || DecisionErrorImages.Any(image => image.IsReviewed)))
+                    return Format("PreviousEvaluationCurrent", count, System.IO.Path.GetFileName(currentPath));
+
+                return Format("PreviousEvaluationCount", count);
+            }
+        }
         public ICommand ReevaluateCommand { get; }
         public ICommand ShowRuleCommand { get; }
         public ICommand ShowPerformanceCommand { get; }
@@ -177,13 +213,26 @@ namespace MvcVisionSystem
         public ICommand DefaultDecisionRuleCommand { get; }
         public ICommand ZeroMissDecisionRuleCommand { get; }
         public ObservableCollection<ModelDecisionClassEditor> DecisionClasses { get; } = new();
-        public bool IsRuleTab { get => isRuleTab; set { if (SetProperty(ref isRuleTab, value)) { OnPropertyChanged(nameof(IsPerformanceTab)); if (value && selectedRuleModel == null) SelectedRuleModel = Models.FirstOrDefault(row => row.History.IsCurrentInspectionModel) ?? Models.FirstOrDefault(); } } }
+        public bool IsRuleTab
+        {
+            get => isRuleTab;
+            set
+            {
+                if (IsLabelReviewActive || !SetProperty(ref isRuleTab, value)) return;
+                OnPropertyChanged(nameof(IsPerformanceTab));
+                if (value && selectedRuleModel == null)
+                    SelectedRuleModel = Models.FirstOrDefault(row => row.History.IsCurrentInspectionModel) ?? Models.FirstOrDefault();
+                OnPropertyChanged(nameof(PreviousEvaluationText));
+                reviewLabelsCommand.RaiseCanExecuteChanged();
+                ((RelayCommand<ModelDecisionErrorImage>)OpenDecisionErrorImageCommand).RaiseCanExecuteChanged();
+            }
+        }
         public bool IsPerformanceTab => !IsRuleTab;
         public ModelComparisonWorkspaceRow SelectedRuleModel { get => selectedRuleModel; set { if (!refreshing && CanChooseModels && (value == null || Models.Contains(value)) && SetProperty(ref selectedRuleModel, value)) { decisionCache = null; RestoreDecisionRule(); } } }
         public bool IsAnomalyDecisionRule => purpose == LabelingDatasetPurpose.AnomalyDetection;
         public bool IsLocalizationDecisionRule => !IsAnomalyDecisionRule;
         public bool CanEditDecisionRule => !disposed && !isReadOnlyDisplayContext && !isBusy && CanChooseModels && FindRuleRun() != null;
-        public bool CanSaveDecisionRule => CanEditDecisionRule && saveDecisionRule != null && RuleValidationError.Length == 0 && ValidationDecision.Status == "ready" && TestDecision.Status == "ready";
+        public bool CanSaveDecisionRule => !HasPreviousEvaluation && CanEditDecisionRule && saveDecisionRule != null && RuleValidationError.Length == 0 && ValidationDecision.Status == "ready" && TestDecision.Status == "ready";
         public string RuleConfidence { get => ruleConfidence; set { if (SetProperty(ref ruleConfidence, value ?? string.Empty)) RuleDraftChanged(); } }
         public double RuleConfidenceSlider { get { double value = ParseRuleNumber(ruleConfidence); return double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0.25; } set => RuleConfidence = value.ToString("0.##", CultureInfo.CurrentCulture); }
         public string RuleMinimumSize { get => ruleMinimumSize; set { if (SetProperty(ref ruleMinimumSize, value ?? string.Empty)) RuleDraftChanged(); } }
@@ -207,8 +256,26 @@ namespace MvcVisionSystem
         public string ThresholdGraphMinimumText => (IsAnomalyDecisionRule ? RuleAnomalySliderMinimum : .05).ToString("0.###", CultureInfo.CurrentCulture);
         public string ThresholdGraphMaximumText => (IsAnomalyDecisionRule ? RuleAnomalySliderMaximum : .95).ToString("0.###", CultureInfo.CurrentCulture);
         public IReadOnlyList<ModelDecisionErrorImage> DecisionErrorImages => new[] { ValidationDecision, TestDecision }.Where(evaluation => evaluation.Status == "ready")
-            .SelectMany(evaluation => evaluation.MissImagePaths.Select(path => new ModelDecisionErrorImage(path, Format(evaluation.Split == "val" ? "RuleValidationMissImage" : "RuleTestMissImage", System.IO.Path.GetFileName(path))))
-                .Concat(evaluation.ExtraImagePaths.Select(path => new ModelDecisionErrorImage(path, Format(evaluation.Split == "val" ? "RuleValidationExtraImage" : "RuleTestExtraImage", System.IO.Path.GetFileName(path)))))).ToArray();
+            .SelectMany(evaluation => evaluation.MissImagePaths.Select(path => BuildDecisionErrorImage(path, evaluation.Split, miss: true))
+                .Concat(evaluation.ExtraImagePaths.Select(path => BuildDecisionErrorImage(path, evaluation.Split, miss: false)))).ToArray();
+
+        private ModelDecisionErrorImage BuildDecisionErrorImage(string path, string split, bool miss)
+        {
+            string label = (split == "val", miss) switch
+            {
+                (true, true) => "RuleValidationMissImage",
+                (true, false) => "RuleValidationExtraImage",
+                (false, true) => "RuleTestMissImage",
+                _ => "RuleTestExtraImage"
+            };
+            return new ModelDecisionErrorImage(path, Format(label, System.IO.Path.GetFileName(path)))
+            {
+                Kind = label,
+                IsMiss = miss,
+                ShortCaption = T(label + "Short"),
+                IsReviewed = !IsLabelReviewActive && SamePath(path, ReviewedImagePath) && reviewedDecisionErrorKind == label
+            };
+        }
         public string ThresholdGraphDataText => string.Join(Environment.NewLine, ModelComparisonReviewService.ScanDecisionThresholds(BuildRuleDraft(), decisionCache)
             .Where(point => point.Evaluation.Status == "ready").Select(point => Format("RuleGraphPoint", point.Threshold,
                 FormatDecisionRate(point.Evaluation.Misses, point.Evaluation.NgCount),
@@ -310,7 +377,7 @@ namespace MvcVisionSystem
         public double MetricTableMinimumWidth => 110 + 48 + 200 + 150 + MetricKeys.Count * 70 + 200;
         public bool HasImageReview => Images.Count > 0;
         public bool IsBusy { get => isBusy; internal set { if (SetProperty(ref isBusy, value)) RefreshCommands(); } }
-        public bool CanRunComparison => !isReadOnlyDisplayContext && !isBusy && !isAdoptionConfirmationOpen && canRun && SelectedVersion == currentVersion && SelectedA != null && SelectedB != null && SelectedA != SelectedB && CanEvaluatePair(SelectedA, SelectedB);
+        public bool CanRunComparison => !isReadOnlyDisplayContext && !IsLabelReviewActive && !isBusy && !isAdoptionConfirmationOpen && canRun && SelectedVersion == currentVersion && SelectedA != null && SelectedB != null && SelectedA != SelectedB && CanEvaluatePair(SelectedA, SelectedB);
         // A pair outside the configured runtime (for example YOLOv8 next to a configured YOLO11) runs as an
         // engine comparison: each model is evaluated with its own engine on the same test split.
         public bool UsesEngineComparison => SelectedA != null && SelectedB != null && !(UsesCurrentRuntime(SelectedA) && UsesCurrentRuntime(SelectedB)) && CanEvaluatePair(SelectedA, SelectedB);
@@ -321,11 +388,38 @@ namespace MvcVisionSystem
         // on every A/B change (README capture r11, 2026-11-21).
         public string RunBlockedReason => CanRunComparison || isReadOnlyDisplayContext || isAdoptionConfirmationOpen || RunHint == T("RunHint") ? string.Empty : RunHint;
         public bool HasRunBlockedReason => !string.IsNullOrEmpty(RunBlockedReason);
-        public bool CanAdoptModel => !isReadOnlyDisplayContext && CanChooseModels && SelectedVersion == currentVersion && HasComparablePair && HasImageReview && CanAdoptOnCurrentRuntime(SelectedB)
-            && SelectedB?.History.CanPromoteToInspectionModel == true && !SelectedB.History.IsCurrentInspectionModel
-            && SelectedB.Run.SourceSha256.Length == 64
-            && SelectedB.History.WeightsSha256.Length == 64 && string.Equals(SelectedB.History.WeightsSha256, SelectedB.Run.WeightsSha256, StringComparison.OrdinalIgnoreCase);
-        public bool CanChooseModels => !isBusy && !isAdopting && !isAdoptionConfirmationOpen;
+        public bool CanAdoptModel => !disposed && !refreshing && !isReadOnlyDisplayContext && CanChooseModels && AdoptionBlockedReasonKey == null;
+        public string AdoptionBlockedReason => VisibleAdoptionBlockedReasonKey is string key && key != "PairUnavailable" ? T(key) : string.Empty;
+        public bool HasAdoptionBlockedReason => AdoptionBlockedReason.Length > 0;
+        public string PairUnavailableText => T(VisibleAdoptionBlockedReasonKey ?? "PairUnavailable");
+        public bool IsCurrentInspectionSelection => VisibleAdoptionBlockedReasonKey == "AdoptCurrent";
+
+        private string VisibleAdoptionBlockedReasonKey => isReadOnlyDisplayContext || isAdoptionConfirmationOpen
+            ? null : isBusy || isAdopting ? "Busy" : AdoptionBlockedReasonKey;
+        private string AdoptionBlockedReasonKey
+        {
+            get
+            {
+                if (HasPreviousEvaluation) return "RuleStale";
+                if (SelectedVersion != currentVersion) return "AdoptHistory";
+                ModelComparisonWorkspaceRow a = SelectedA, b = SelectedB;
+                if (a == null || b == null || a == b) return "PairUnavailable";
+                if (HasChangedWeights(a) || HasChangedWeights(b)
+                    || (b.Run != null && !string.IsNullOrWhiteSpace(b.History.WeightsSha256) && !string.IsNullOrWhiteSpace(b.Run.WeightsSha256)
+                        && !string.Equals(b.History.WeightsSha256, b.Run.WeightsSha256, StringComparison.OrdinalIgnoreCase))) return "AdoptWeights";
+                if ((a.Run != null && a.Run.DatasetVersionId != SelectedVersion) || (b.Run != null && b.Run.DatasetVersionId != SelectedVersion)) return "AdoptHistory";
+                if (a.Run == null || b.Run == null) return "PairUnavailable";
+                if (!HasComparablePair) return HasReviewImageCount(a.Run) && HasReviewImageCount(b.Run) ? "PairUnavailable" : "AdoptImages";
+                if (!HasImageReview) return "AdoptImages";
+                if (previewErrorImage != null && previewErrorImage == SelectedImage) return "AdoptImageFile";
+                if (!CanAdoptOnCurrentRuntime(b)) return "RuntimeMismatch";
+                if (b.History.IsCurrentInspectionModel) return "AdoptCurrent";
+                if (!b.History.CanPromoteToInspectionModel || b.Run.SourceSha256.Length != 64 || b.History.WeightsSha256?.Length != 64
+                    || !string.Equals(b.History.WeightsSha256, b.Run.WeightsSha256, StringComparison.OrdinalIgnoreCase)) return "AdoptNotEligible";
+                return null;
+            }
+        }
+        public bool CanChooseModels => !isBusy && !isAdopting && !isAdoptionConfirmationOpen && !IsLabelReviewActive;
         public bool IsAdoptionConfirmationOpen => isAdoptionConfirmationOpen;
         public bool IsAdoptionUndoNoticeVisible => isAdoptionUndoNoticeVisible;
         public bool HasUndoAdoptionTarget => !string.IsNullOrEmpty(undoAdoptionId);
@@ -355,7 +449,20 @@ namespace MvcVisionSystem
         }
         public ModelComparisonWorkspaceRow SelectedA { get => selectedA; set { if (CanChooseModels && Models.Contains(value) && SetProperty(ref selectedA, value)) RefreshPair(); } }
         public ModelComparisonWorkspaceRow SelectedB { get => selectedB; set { if (CanChooseModels && Models.Contains(value) && SetProperty(ref selectedB, value)) RefreshPair(); } }
-        public ModelComparisonImagePair SelectedImage { get => selectedImage; set { if (value == null || Images.Contains(value)) { if (SetProperty(ref selectedImage, value)) RequestPreview(); } } }
+        public ModelComparisonImagePair SelectedImage
+        {
+            get => selectedImage;
+            set
+            {
+                if (value != null && !Images.Contains(value))
+                    return;
+                bool changed = SetProperty(ref selectedImage, value);
+                if (changed && !IsRuleTab)
+                    OnPropertyChanged(nameof(PreviousEvaluationText));
+                if (changed || (value != null && value == previewErrorImage))
+                    RequestPreview();
+            }
+        }
         public ImageSource BaselinePreview => baselinePreview;
         public ImageSource CandidatePreview => candidatePreview;
         public IReadOnlyList<Color> ClassColors => classColors;
@@ -543,6 +650,7 @@ namespace MvcVisionSystem
             ((RelayCommand)SaveDecisionRuleCommand).RaiseCanExecuteChanged(); ((RelayCommand)EvaluateDecisionRuleCommand).RaiseCanExecuteChanged();
             ((RelayCommand)RestoreDecisionRuleCommand).RaiseCanExecuteChanged(); ((RelayCommand)DefaultDecisionRuleCommand).RaiseCanExecuteChanged(); ((RelayCommand)ZeroMissDecisionRuleCommand).RaiseCanExecuteChanged();
             ((RelayCommand)UndoDecisionRuleSaveCommand).RaiseCanExecuteChanged(); ((RelayCommand)ShowCandidateRuleCommand).RaiseCanExecuteChanged();
+            ((RelayCommand<ModelDecisionErrorImage>)OpenDecisionErrorImageCommand).RaiseCanExecuteChanged();
             foreach (ModelComparisonWorkspaceRow row in Models) row.DecisionTestSummaryText = DescribeFixedTest(row);
         }
         private void SaveDecisionRule()
@@ -567,6 +675,84 @@ namespace MvcVisionSystem
             loadPreview = preview ?? ((_, _) => { });
             reviewLabels = review ?? (_ => { });
             undoAdoption = undo ?? (_ => { });
+            openLabelReview = null;
+            returnFromLabelReview = null;
+        }
+
+        internal void ConfigureLabelReview(Action<string, string, string> open, Action returnToComparison)
+        {
+            openLabelReview = open;
+            returnFromLabelReview = returnToComparison;
+        }
+
+        private bool CanStartLabelReview => !disposed && !isReadOnlyDisplayContext && CanChooseModels;
+
+        private void OpenSelectedImageForLabelReview()
+        {
+            ModelComparisonImagePair image = SelectedImage;
+            if (!CanStartLabelReview || IsRuleTab || image == null || !ImageView.Contains(image))
+                return;
+
+            if (openLabelReview == null)
+                reviewLabels(image.ImagePath);
+            else
+                openLabelReview(image.ImagePath, image.Baseline.ImageSha256, null);
+        }
+
+        private void OpenDecisionImageForLabelReview(ModelDecisionErrorImage image)
+        {
+            if (!CanStartLabelReview || !IsRuleTab || image == null || !DecisionErrorImages.Contains(image))
+                return;
+
+            if (openLabelReview == null)
+            {
+                reviewLabels(image.ImagePath);
+                return;
+            }
+
+            string[] hashes = decisionCache?.Samples.Where(sample => SamePath(sample.ImagePath, image.ImagePath))
+                .Select(sample => sample.ImageSha256).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (hashes?.Length == 1)
+                openLabelReview(image.ImagePath, hashes[0], image.Kind);
+        }
+
+        internal LabelReviewSelection CaptureLabelReviewSelection()
+            => new(SelectedVersion, SelectedA, SelectedB, SelectedRuleModel, SelectedImage, IsRuleTab,
+                ErrorsOnly, AgreementFilter, ShowGroundTruth, sortKey);
+
+        internal void SetLabelReview(string imagePath, bool active, string decisionErrorKind = null)
+        {
+            if (reviewedImagePath == (imagePath ?? string.Empty) && isLabelReviewActive == active
+                && reviewedDecisionErrorKind == (decisionErrorKind ?? string.Empty))
+                return;
+
+            reviewedImagePath = imagePath ?? string.Empty;
+            reviewedDecisionErrorKind = decisionErrorKind ?? string.Empty;
+            isLabelReviewActive = active;
+            OnPropertyChanged(nameof(DecisionErrorImages));
+            OnPropertyChanged(nameof(ReviewedImagePath));
+            OnPropertyChanged(nameof(IsLabelReviewActive));
+            OnPropertyChanged(nameof(LabelReviewText));
+            OnPropertyChanged(nameof(PreviousEvaluationText));
+            RefreshCommands();
+        }
+
+        internal void SetPreviousEvaluation(string imagePath)
+        {
+            if (string.IsNullOrWhiteSpace(imagePath))
+            {
+                if (!HasPreviousEvaluation)
+                    return;
+                previousEvaluationImagePaths.Clear();
+            }
+            else if (!previousEvaluationImagePaths.Add(System.IO.Path.GetFullPath(imagePath)))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(PreviousEvaluationText));
+            OnPropertyChanged(nameof(HasPreviousEvaluation));
+            RefreshCommands();
         }
 
         internal void SetContext(IReadOnlyList<WpfModelRegistryHistoryItem> models, IReadOnlyList<WpfModelBenchmarkRun> runs, IReadOnlyDictionary<string, string> hashes, string version, string contentHash, string engine, string root, double threshold, bool runAvailable, bool running, string recipeIdentity = "", LabelingDatasetPurpose datasetPurpose = LabelingDatasetPurpose.ObjectDetection, IReadOnlyDictionary<string, long> sizes = null, IReadOnlyDictionary<string, RecipeDatasetVersionPresentation> datasetVersionLabels = null)
@@ -600,7 +786,16 @@ namespace MvcVisionSystem
             if (!MetricKeys.Contains(sortKey)) sortKey = MetricKeys[0];
             bool projectChanged = projectIdentity != (recipeIdentity ?? string.Empty) || runtimeRoot != (root ?? string.Empty);
             projectIdentity = recipeIdentity ?? string.Empty;
-            if (projectChanged) { CancelAdoption(); HideAdoptionUndoNotice(); selectedA = null; selectedB = null; SetStatus(string.Empty); }
+            if (projectChanged)
+            {
+                SetLabelReview(null, active: false);
+                SetPreviousEvaluation(null);
+                CancelAdoption();
+                HideAdoptionUndoNotice();
+                selectedA = null;
+                selectedB = null;
+                SetStatus(string.Empty);
+            }
             runtimeEngine = engine ?? string.Empty;
             runtimeRoot = root ?? string.Empty;
             currentVersion = version ?? string.Empty;
@@ -674,11 +869,18 @@ namespace MvcVisionSystem
             candidatePreview = preview?.Candidate;
             classColors = preview?.ClassColors ?? Array.Empty<Color>();
             previewError = preview?.Error ?? string.Empty;
+            ModelComparisonImagePair previousErrorImage = previewErrorImage;
+            previewErrorImage = previewError.Length > 0 ? SelectedImage : null;
             RefreshClassMetrics();
             OnPropertyChanged(nameof(BaselinePreview));
             OnPropertyChanged(nameof(CandidatePreview));
             OnPropertyChanged(nameof(ClassColors));
             OnPropertyChanged(nameof(PreviewError));
+            if (previewErrorImage != previousErrorImage)
+            {
+                if (previewErrorImage != null) ValidateAdoptionConfirmation();
+                RefreshAdoptionCommands();
+            }
         }
 
         internal void SetStatus(string text) { statusKey = string.Empty; statusArguments = Array.Empty<object>(); status = text ?? string.Empty; OnPropertyChanged(nameof(OperationStatus)); }
@@ -781,8 +983,21 @@ namespace MvcVisionSystem
         {
             string hash = weightsHashes.GetValueOrDefault(item.WeightsPath ?? string.Empty);
             return !string.IsNullOrWhiteSpace(hash) && string.Equals(hash, run.WeightsSha256, StringComparison.OrdinalIgnoreCase)
-                && (SamePath(item.WeightsPath, run.WeightsPath) || SamePath(item.ArtifactPath, run.WeightsPath));
+                && MatchesWeightsPath(item, run);
         }
+
+        private bool HasChangedWeights(ModelComparisonWorkspaceRow row)
+        {
+            string hash = weightsHashes.GetValueOrDefault(row.History.WeightsPath ?? string.Empty);
+            if (string.IsNullOrWhiteSpace(hash)) return false;
+            string registeredHash = row.History.WeightsSha256;
+            return (!string.IsNullOrWhiteSpace(registeredHash) && !string.Equals(hash, registeredHash, StringComparison.OrdinalIgnoreCase))
+                || (row.Run == null && reports.Any(run => MatchesTask(run) && MatchesWeightsPath(row.History, run)
+                    && !string.IsNullOrWhiteSpace(run.WeightsSha256) && !string.Equals(hash, run.WeightsSha256, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        private static bool MatchesWeightsPath(WpfModelRegistryHistoryItem item, WpfModelBenchmarkRun run)
+            => SamePath(item.WeightsPath, run.WeightsPath) || SamePath(item.ArtifactPath, run.WeightsPath);
 
         private bool MatchesDisplayRun(WpfModelRegistryHistoryItem item, WpfModelBenchmarkRun run)
             => !string.IsNullOrWhiteSpace(item.TrainingRunId) && item.TrainingRunId == run.Id && run.SourceSha256.Length == 64
@@ -819,6 +1034,7 @@ namespace MvcVisionSystem
             RefreshAnalysis();
             ImageView.Refresh();
             SelectFirstShownImage();
+            ValidateAdoptionConfirmation();
             foreach (string property in new[] { nameof(SelectionIdentityText), nameof(SelectedA), nameof(SelectedB), nameof(BaselineTitle), nameof(CandidateTitle), nameof(EvidenceText), nameof(HasComparablePair), nameof(HasImageReview), nameof(HasClassMetrics), nameof(ClassMetricCaption), nameof(BaselineMisses), nameof(CandidateMisses), nameof(BaselineExtras), nameof(CandidateExtras), nameof(BaselineTakt), nameof(CandidateTakt) }) OnPropertyChanged(property);
             RefreshCommands();
         }
@@ -861,6 +1077,8 @@ namespace MvcVisionSystem
         }
 
         private void SelectFirstShownImage() { SelectedImage = ImageView.Cast<ModelComparisonImagePair>().FirstOrDefault(); RequestPreview(); }
+        private static bool HasReviewImageCount(WpfModelBenchmarkRun run)
+            => run.EvidenceCount > 0 && run.GroundTruthReview?.ImageCount == run.EvidenceCount && run.GroundTruthReview.ImageReviews?.Count == run.EvidenceCount;
         private static bool HasCompleteReview(WpfModelBenchmarkRun run, IReadOnlyList<ModelComparisonImageReview> images)
             => images.Count == run.EvidenceCount && run.GroundTruthReview.ImageCount == run.EvidenceCount
                 && images.Sum(image => image.TruePositives.Count) == run.GroundTruthReview.TruePositiveCount
@@ -901,8 +1119,11 @@ namespace MvcVisionSystem
         {
             if (!CanAdoptModel) return;
             adoptionRow = SelectedB;
-            AdoptionReason = string.Empty;
+            adoptionContext = CaptureAdoptionContext();
+            adoptionBaseline = CaptureAdoptionModel(SelectedA);
+            adoptionCandidate = CaptureAdoptionModel(SelectedB);
             isAdoptionConfirmationOpen = true;
+            AdoptionReason = string.Empty;
             OnPropertyChanged(nameof(AdoptionModelText));
             OnPropertyChanged(nameof(AdoptionDecisionRuleText));
             OnPropertyChanged(nameof(AdoptionPartTestText));
@@ -911,19 +1132,50 @@ namespace MvcVisionSystem
             RefreshCommands();
         }
 
+        private (string, string, string, LabelingDatasetPurpose) CaptureAdoptionContext()
+            => (SelectedVersion, currentContentHash, PythonModelSettings.NormalizeModelEngine(runtimeEngine), purpose);
+
+        private static (string, string, string, string, string, string, string) CaptureAdoptionModel(ModelComparisonWorkspaceRow row)
+            => (row.History.TrainingRunId, row.History.CandidateId, row.History.WeightsPath?.ToUpperInvariant(), row.History.ArtifactPath?.ToUpperInvariant(),
+                row.Run.SourcePath?.ToUpperInvariant(), row.Run.SourceSha256, row.Run.WeightsSha256);
+
+        private bool HasCurrentAdoptionTarget()
+            => !disposed && !refreshing && !isReadOnlyDisplayContext && AdoptionBlockedReasonKey == null && adoptionContext == CaptureAdoptionContext()
+                && adoptionBaseline == CaptureAdoptionModel(SelectedA) && adoptionCandidate == CaptureAdoptionModel(SelectedB);
+
+        private bool CanConfirmAdoption()
+            => isAdoptionConfirmationOpen && !isBusy && !isAdopting && !string.IsNullOrWhiteSpace(AdoptionReason) && HasCurrentAdoptionTarget();
+
+        private void ValidateAdoptionConfirmation()
+        {
+            if (isAdoptionConfirmationOpen && !isAdopting && (isBusy || !HasCurrentAdoptionTarget())) CancelAdoption();
+        }
+
         private void ConfirmAdoption()
         {
-            if (!confirmAdoptionCommand.CanExecute(null)) return;
+            if (!CanConfirmAdoption()) return;
+            string reason = AdoptionReason.Trim();
             isAdopting = true;
-            IsBusy = true;
-            try { adoptModel(adoptionRow, AdoptionReason.Trim()); }
-            finally { isAdopting = false; IsBusy = false; RefreshCommands(); }
+            try
+            {
+                IsBusy = true;
+                if (isAdoptionConfirmationOpen && HasCurrentAdoptionTarget()) adoptModel(SelectedB, reason);
+            }
+            finally
+            {
+                isAdopting = false;
+                IsBusy = false;
+                ValidateAdoptionConfirmation();
+                RefreshCommands();
+            }
         }
 
         private void CancelAdoption()
         {
             isAdoptionConfirmationOpen = false;
             adoptionRow = null;
+            adoptionContext = default;
+            adoptionBaseline = adoptionCandidate = default;
             OnPropertyChanged(nameof(IsAdoptionConfirmationOpen));
             RefreshCommands();
         }
@@ -974,17 +1226,28 @@ namespace MvcVisionSystem
 
         private void RefreshCommands()
         {
-            runCommand.RaiseCanExecuteChanged(); adoptCommand.RaiseCanExecuteChanged(); reviewLabelsCommand.RaiseCanExecuteChanged();
-            confirmAdoptionCommand.RaiseCanExecuteChanged();
+            runCommand.RaiseCanExecuteChanged(); reviewLabelsCommand.RaiseCanExecuteChanged();
+            ((RelayCommand)ReturnFromLabelReviewCommand).RaiseCanExecuteChanged();
+            ((RelayCommand<ModelDecisionErrorImage>)OpenDecisionErrorImageCommand).RaiseCanExecuteChanged();
+            RefreshAdoptionCommands();
             undoAdoptionCommand.RaiseCanExecuteChanged();
             ((RelayCommand)CancelAdoptionCommand).RaiseCanExecuteChanged();
             ((RelayCommand<ModelComparisonWorkspaceRow>)SelectACommand).RaiseCanExecuteChanged();
             ((RelayCommand<ModelComparisonWorkspaceRow>)SelectBCommand).RaiseCanExecuteChanged();
             ((RelayCommand<ModelComparisonWorkspaceRow>)ReevaluateCommand).RaiseCanExecuteChanged();
             ((RelayCommand<string>)SortCommand).RaiseCanExecuteChanged();
-            OnPropertyChanged(nameof(CanRunComparison)); OnPropertyChanged(nameof(CanAdoptModel)); OnPropertyChanged(nameof(CanChooseModels)); OnPropertyChanged(nameof(CanUndoAdoption)); OnPropertyChanged(nameof(RunHint));
+            OnPropertyChanged(nameof(CanRunComparison)); OnPropertyChanged(nameof(CanChooseModels)); OnPropertyChanged(nameof(CanUndoAdoption)); OnPropertyChanged(nameof(RunHint));
             OnPropertyChanged(nameof(UsesEngineComparison)); OnPropertyChanged(nameof(RunBlockedReason)); OnPropertyChanged(nameof(HasRunBlockedReason));
             if (SaveDecisionRuleCommand != null) RefreshRulePresentation();
+        }
+
+        private void RefreshAdoptionCommands()
+        {
+            adoptCommand.RaiseCanExecuteChanged();
+            confirmAdoptionCommand.RaiseCanExecuteChanged();
+            OnPropertyChanged(nameof(CanAdoptModel));
+            OnPropertyChanged(nameof(AdoptionBlockedReason)); OnPropertyChanged(nameof(HasAdoptionBlockedReason)); OnPropertyChanged(nameof(PairUnavailableText));
+            OnPropertyChanged(nameof(IsCurrentInspectionSelection));
         }
 
         internal static bool SamePath(string left, string right) => !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right) && string.Equals(left.Trim().TrimEnd('\\', '/'), right.Trim().TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
@@ -1006,12 +1269,19 @@ namespace MvcVisionSystem
         }
 
         private void OnLanguageChanged(object sender, EventArgs e) { RefreshVersionChoices(); foreach (ModelComparisonWorkspaceRow row in Models) { row.DecisionTestSummaryText = DescribeFixedTest(row); row.RefreshText(); } foreach (ModelComparisonImagePair image in Images) image.RefreshText(); foreach (ModelComparisonAgreementGroup group in AgreementGroups) group.RefreshText(); if (!string.IsNullOrEmpty(statusKey)) status = Format(statusKey, statusArguments); RequestPreview(); OnPropertyChanged(string.Empty); }
+        internal sealed record LabelReviewSelection(string Version, ModelComparisonWorkspaceRow A, ModelComparisonWorkspaceRow B,
+            ModelComparisonWorkspaceRow RuleModel, ModelComparisonImagePair Image, bool RuleTab,
+            bool ErrorsOnly, string Agreement, bool GroundTruth, string Sort);
+
         public void Dispose()
         {
             if (disposed) return;
             disposed = true;
             WpfLocalizationViewModel.Instance.LanguageChanged -= OnLanguageChanged;
             RefreshRequested = null;
+            openLabelReview = null;
+            returnFromLabelReview = null;
+            SetLabelReview(null, active: false);
             HideAdoptionUndoNotice();
             runComparison = () => { }; adoptModel = (_, _) => { }; loadPreview = (_, _) => { }; reviewLabels = _ => { }; undoAdoption = _ => { };
             SetPreview(null);
@@ -1021,6 +1291,10 @@ namespace MvcVisionSystem
 
     public sealed record ModelDecisionErrorImage(string ImagePath, string Caption)
     {
+        internal string Kind { get; init; } = string.Empty;
+        public bool IsMiss { get; init; }
+        public string ShortCaption { get; init; } = string.Empty;
+        public bool IsReviewed { get; init; }
         public ImageSource ThumbnailSource => WpfImageQueueItem.CreateThumbnailSource(ImagePath, 96);
     }
 

@@ -1,3 +1,4 @@
+using MvcVisionSystem._1._Core;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,6 +31,8 @@ namespace MvcVisionSystem.Yolo
         // carry an explicit acknowledgement when the preflight manifest has
         // conditional or lost fields.
         public bool ConfirmLossyExport { get; set; }
+
+        public IReadOnlyList<OrientedBoxAnnotation> OrientedBoxes { get; set; } = Array.Empty<OrientedBoxAnnotation>();
     }
 
     public sealed class DatasetInterchangeLossManifest
@@ -60,6 +63,13 @@ namespace MvcVisionSystem.Yolo
         public int AffectedCount { get; set; }
 
         public string Detail { get; set; } = string.Empty;
+    }
+
+    internal sealed record DatasetInterchangeLossTarget(
+        string MetadataPath, string ImageName, string Kind, string ObjectId, string ClassName,
+        int X, int Y, int Width, int Height, int Occurrence, bool HasTags, bool HasGroup, bool IsOccluded)
+    {
+        internal string MetadataHash { get; init; }
     }
 
     public sealed class DatasetInterchangePreflightReport
@@ -103,6 +113,13 @@ namespace MvcVisionSystem.Yolo
 
         public bool LossConfirmationAccepted { get; set; }
 
+        public bool ReviewedLossManifestChanged { get; set; }
+
+        internal string PreflightLossSnapshot { get; set; }
+
+        [JsonIgnore]
+        internal List<DatasetInterchangeLossTarget> LossTargets { get; } = new();
+
         public bool RequiresLossConfirmation => string.Equals(
                 Capability?.Direction,
                 "export",
@@ -142,7 +159,13 @@ namespace MvcVisionSystem.Yolo
         public DatasetInterchangePreflightReport Apply(DatasetInterchangeRequest request)
             => Execute(request, isDryRun: false);
 
-        private DatasetInterchangePreflightReport Execute(DatasetInterchangeRequest request, bool isDryRun)
+        internal DatasetInterchangePreflightReport Apply(DatasetInterchangeRequest request, DatasetInterchangePreflightReport reviewedExport)
+            => Execute(request, isDryRun: false, reviewedExport: reviewedExport);
+
+        private DatasetInterchangePreflightReport Execute(
+            DatasetInterchangeRequest request,
+            bool isDryRun,
+            DatasetInterchangePreflightReport reviewedExport = null)
         {
             DatasetExportCapability capability = ResolveCapability(request?.FormatKey);
             var report = new DatasetInterchangePreflightReport
@@ -172,25 +195,35 @@ namespace MvcVisionSystem.Yolo
                 report.LossManifestPath = BuildLossManifestPath(request.TargetPath, capability);
                 try
                 {
-                    report.LossManifest = BuildLossManifest(request, capability);
+                    report.LossManifest = BuildLossManifest(request, capability, report.LossTargets);
                     AppendManifestWarnings(report);
+                    // Conversion appends warnings to the manifest. Compare snapshots from the same pre-write phase.
+                    report.PreflightLossSnapshot = JsonConvert.SerializeObject(report.LossManifest);
+                    report.ReviewedLossManifestChanged = reviewedExport != null
+                        && (!reviewedExport.IsDryRun || reviewedExport.SourceFingerprint != sourceBefore
+                            || reviewedExport.PreflightLossSnapshot != report.PreflightLossSnapshot);
+                    if (report.ReviewedLossManifestChanged)
+                    {
+                        report.LossConfirmationAccepted = false;
+                    }
+                    if (report.LossManifest.Entries.Any(entry => entry.Semantic == "OrientedBoxGeometry"))
+                        report.Issues.Add("Rotated Box export is unsupported.");
                 }
                 catch (Exception ex)
                 {
                     report.Issues.Add("내보내기 보존 목록을 만들지 못했습니다: " + ex.GetBaseException().Message);
                 }
 
-                if (!isDryRun
-                    && report.RequiresLossConfirmation
-                    && !report.LossConfirmationAccepted)
+                bool missingConfirmation = !isDryRun && report.RequiresLossConfirmation && !report.LossConfirmationAccepted;
+                if (report.Issues.Count > 0 || report.ReviewedLossManifestChanged || missingConfirmation)
                 {
                     report.WasApplied = false;
                     report.SourceFingerprint = sourceBefore;
                     report.RequestedTargetFingerprint = requestedTargetBefore;
                     report.SourceUnchanged = true;
                     report.RequestedTargetUnchanged = true;
-                    report.Issues.Add(
-                        "내보내기에서 일부 라벨 정보가 빠지거나 바뀝니다. 손실 목록을 확인하고 허용하거나 다른 형식을 선택하세요.");
+                    if (missingConfirmation && report.Issues.Count == 0)
+                        report.Issues.Add("내보내기에서 일부 라벨 정보가 빠지거나 바뀝니다. 손실 목록을 확인하고 허용하거나 다른 형식을 선택하세요.");
                     CompleteReport(report);
                     return report;
                 }
@@ -751,7 +784,8 @@ namespace MvcVisionSystem.Yolo
 
         private static DatasetInterchangeLossManifest BuildLossManifest(
             DatasetInterchangeRequest request,
-            DatasetExportCapability capability)
+            DatasetExportCapability capability,
+            List<DatasetInterchangeLossTarget> lossTargets)
         {
             var manifest = new DatasetInterchangeLossManifest
             {
@@ -812,13 +846,20 @@ namespace MvcVisionSystem.Yolo
                 }
             }
 
-            AppendObjectMetadataLosses(request.Data.OutputRootPath, manifest);
+            if (request.OrientedBoxes?.Count > 0)
+            {
+                AddManifestEntry(manifest, "OrientedBoxGeometry", nameof(SegmentationPreservationLevel.Lost),
+                    request.OrientedBoxes.Count, "Rotated Box geometry is unsupported by this writer.");
+            }
+
+            AppendObjectMetadataLosses(request.Data.OutputRootPath, manifest, lossTargets);
             return manifest;
         }
 
         private static void AppendObjectMetadataLosses(
             string outputRootPath,
-            DatasetInterchangeLossManifest manifest)
+            DatasetInterchangeLossManifest manifest,
+            List<DatasetInterchangeLossTarget> lossTargets)
         {
             if (string.IsNullOrWhiteSpace(outputRootPath) || !Directory.Exists(outputRootPath))
             {
@@ -837,12 +878,16 @@ namespace MvcVisionSystem.Yolo
             {
                 try
                 {
-                    JObject document = JObject.Parse(File.ReadAllText(metadataPath));
+                    string metadata = File.ReadAllText(metadataPath);
+                    JObject document = JObject.Parse(metadata);
+                    string metadataHash = HashMetadata(metadata);
                     JArray objects = FindProperty(document, "Objects") as JArray;
+                    string imageName = GetLossImageName(outputRootPath, metadataPath, document);
                     foreach (JToken item in objects ?? new JArray())
                     {
                         JArray tags = FindProperty(item, "Tags") as JArray;
-                        if (tags?.Any(tag => !string.IsNullOrWhiteSpace(tag?.ToString())) == true)
+                        bool hasTags = tags?.Any(tag => !string.IsNullOrWhiteSpace(tag?.ToString())) == true;
+                        if (hasTags)
                         {
                             AddManifestEntry(
                                 manifest,
@@ -852,7 +897,8 @@ namespace MvcVisionSystem.Yolo
                                 "현재 외부 exporter는 객체 tag를 기록하지 않습니다.");
                         }
 
-                        if (!string.IsNullOrWhiteSpace(FindProperty(item, "GroupId")?.ToString()))
+                        bool hasGroup = !string.IsNullOrWhiteSpace(FindProperty(item, "GroupId")?.ToString());
+                        if (hasGroup)
                         {
                             AddManifestEntry(
                                 manifest,
@@ -872,6 +918,11 @@ namespace MvcVisionSystem.Yolo
                                 1,
                                 "현재 외부 exporter는 객체 occlusion 상태를 기록하지 않습니다.");
                         }
+
+                        if (hasTags || hasGroup || isOccluded)
+                        {
+                            lossTargets.Add(BuildLossTarget(metadataPath, imageName, item, hasTags, hasGroup, isOccluded) with { MetadataHash = metadataHash });
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -884,6 +935,68 @@ namespace MvcVisionSystem.Yolo
                         $"객체 metadata {Path.GetFileName(metadataPath)}를 읽지 못했습니다: {ex.GetBaseException().Message}");
                 }
             }
+        }
+
+        private static string HashMetadata(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+        // Check only the selected sidecar on navigation. Apply still verifies the entire reviewed export.
+        internal bool IsSourceCurrent(DatasetInterchangePreflightReport report, DatasetInterchangeRequest request, DatasetInterchangeLossTarget target)
+        {
+            if (target == null || report?.IsDryRun != true || !report.SourceUnchanged || !report.LossTargets.Contains(target)
+                || report.Capability?.FormatKey != request?.FormatKey || request?.Data == null
+                || !Path.GetFullPath(target.MetadataPath).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Data.OutputRootPath)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return File.Exists(target.MetadataPath) && HashMetadata(File.ReadAllText(target.MetadataPath)) == target.MetadataHash;
+        }
+
+        private static string GetLossImageName(string outputRootPath, string metadataPath, JObject document)
+        {
+            string imageName = ReadMetadataString(document, "ImageName");
+            string stem = Path.GetFileNameWithoutExtension(metadataPath);
+            string[] parts = Path.GetRelativePath(outputRootPath, metadataPath).Split(Path.DirectorySeparatorChar);
+            if (ReadMetadataInteger(document, "Version") is not (1 or 2)
+                || parts.Length != 4 || !string.Equals(parts[0], "data", StringComparison.OrdinalIgnoreCase)
+                || YoloDatasetSplitService.NormalizeStandardSplit(parts[1]).Length == 0
+                || imageName.Length == 0 || imageName != imageName.Trim()
+                || imageName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || imageName is "." or ".."
+                || (!string.Equals(imageName, stem, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(Path.GetFileNameWithoutExtension(imageName), stem, StringComparison.OrdinalIgnoreCase)))
+            {
+                return string.Empty;
+            }
+
+            return imageName;
+        }
+
+        private static DatasetInterchangeLossTarget BuildLossTarget(
+            string metadataPath, string imageName, JToken item, bool hasTags, bool hasGroup, bool isOccluded)
+        {
+            string kind = ReadMetadataString(item, "Kind");
+            string objectId = ReadMetadataString(item, "ObjectId").Trim();
+            string className = ReadMetadataString(item, "ClassName");
+            int x = ReadMetadataInteger(item, "X");
+            int y = ReadMetadataInteger(item, "Y");
+            int width = ReadMetadataInteger(item, "Width");
+            int height = ReadMetadataInteger(item, "Height");
+            int occurrence = ReadMetadataInteger(item, "Occurrence");
+            bool segment = string.Equals(kind, "Segment", StringComparison.OrdinalIgnoreCase) && objectId.Length > 0;
+            bool box = string.Equals(kind, "Box", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(className) && occurrence >= 0
+                && x >= 0 && y >= 0 && width > 0 && height > 0
+                && x <= int.MaxValue - width && y <= int.MaxValue - height;
+            return new DatasetInterchangeLossTarget(
+                metadataPath, imageName, segment ? "Segment" : box ? "Box" : string.Empty, objectId, className,
+                x, y, width, height, occurrence, hasTags, hasGroup, isOccluded);
+        }
+
+        private static string ReadMetadataString(JToken item, string name)
+            => FindProperty(item, name) is JValue { Value: string text } ? text : string.Empty;
+
+        private static int ReadMetadataInteger(JToken item, string name)
+        {
+            JToken value = FindProperty(item, name);
+            return value?.Type == JTokenType.Integer && int.TryParse(value.ToString(), out int number) ? number : -1;
         }
 
         private static JToken FindProperty(JToken token, string name)
@@ -975,10 +1088,15 @@ namespace MvcVisionSystem.Yolo
             out SegmentationInterchangeTarget target)
         {
             target = default;
-            if (string.Equals(formatKey, "coco-segmentation-json", StringComparison.Ordinal)
-                || string.Equals(formatKey, "label-studio-segmentation-json", StringComparison.Ordinal))
+            if (string.Equals(formatKey, "coco-segmentation-json", StringComparison.Ordinal))
             {
                 target = SegmentationInterchangeTarget.CocoPolygonSegmentation;
+                return true;
+            }
+
+            if (string.Equals(formatKey, "label-studio-segmentation-json", StringComparison.Ordinal))
+            {
+                target = SegmentationInterchangeTarget.LabelStudioPolygon;
                 return true;
             }
 
@@ -1038,7 +1156,7 @@ namespace MvcVisionSystem.Yolo
                 && report.SourceUnchanged
                 && report.RequestedTargetUnchanged
                 && (!report.RequiresLossConfirmation || report.LossConfirmationAccepted);
-            if (report.Issues.Count > 0)
+            if (report.Issues.Count > 0 || report.ReviewedLossManifestChanged)
             {
                 report.StatusText = report.IsDryRun ? "Dry-run blocked" : "Apply failed";
                 report.DetailText = string.Join(" ", report.Issues);

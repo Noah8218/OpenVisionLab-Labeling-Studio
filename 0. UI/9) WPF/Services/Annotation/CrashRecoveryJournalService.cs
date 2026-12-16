@@ -27,6 +27,7 @@ namespace MvcVisionSystem
 
         private readonly object syncRoot = new object();
         private long discardedThroughRevision;
+        private bool restoreDeferred;
 
         public CrashRecoveryJournalService(string applicationDataRoot = null)
         {
@@ -50,6 +51,11 @@ namespace MvcVisionSystem
         public bool Write(WpfCrashRecoveryDraft draft, long revision = 1)
         {
             ValidateDraft(draft, DateTime.UtcNow, validateAge: false);
+            if (!File.Exists(draft.ImagePath))
+            {
+                throw new InvalidDataException("복구할 원본 이미지가 존재하지 않습니다.");
+            }
+            ValidateSourceImage(draft);
             ValidateEstimatedPayloadSize(draft);
             string draftJson = JsonSerializer.Serialize(draft, JsonOptions);
             var envelope = new WpfCrashRecoveryEnvelope
@@ -86,6 +92,7 @@ namespace MvcVisionSystem
                 }
 
                 ReplaceJournalFile();
+                restoreDeferred = false;
                 return true;
             }
         }
@@ -99,20 +106,13 @@ namespace MvcVisionSystem
             lock (syncRoot)
             {
                 TryDeleteFile(TemporaryPath);
-                if (!File.Exists(JournalPath))
-                {
-                    return WpfCrashRecoveryReadResult.None;
-                }
-
                 try
                 {
-                    var fileInfo = new FileInfo(JournalPath);
-                    if (fileInfo.Length <= 0 || fileInfo.Length > MaximumJournalBytes)
+                    string json = ReadJournal();
+                    if (json == null)
                     {
-                        throw new InvalidDataException("복구 저널 파일 크기가 허용 범위를 벗어났습니다.");
+                        return WpfCrashRecoveryReadResult.None;
                     }
-
-                    string json = File.ReadAllText(JournalPath, Encoding.UTF8);
                     WpfCrashRecoveryEnvelope envelope =
                         JsonSerializer.Deserialize<WpfCrashRecoveryEnvelope>(json, JsonOptions)
                         ?? throw new InvalidDataException("복구 저널을 읽을 수 없습니다.");
@@ -137,18 +137,19 @@ namespace MvcVisionSystem
                         expectedRecipeName,
                         expectedDatasetRoot,
                         expectedClassOrderSha256);
+                    ValidateSourceImage(envelope.Draft);
                     return WpfCrashRecoveryReadResult.Available(envelope.Draft);
                 }
-                catch (Exception ex) when (
-                    ex is IOException
-                    || ex is UnauthorizedAccessException
-                    || ex is JsonException
-                    || ex is InvalidDataException
-                    || ex is ArgumentException
-                    || ex is NotSupportedException)
+                catch (Exception ex) when (ex is JsonException || ex is InvalidDataException
+                    || ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
                 {
                     string quarantinePath = QuarantineUnsafe();
                     return WpfCrashRecoveryReadResult.Invalid(ex.Message, quarantinePath);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    restoreDeferred = true;
+                    return WpfCrashRecoveryReadResult.Deferred(ex.Message);
                 }
             }
         }
@@ -159,7 +160,50 @@ namespace MvcVisionSystem
             {
                 discardedThroughRevision = Math.Max(discardedThroughRevision, revision);
                 TryDeleteFile(TemporaryPath);
-                TryDeleteFile(JournalPath);
+                if (!restoreDeferred)
+                {
+                    TryDeleteFile(JournalPath);
+                }
+            }
+        }
+
+        internal void DeferRestore()
+        {
+            lock (syncRoot)
+            {
+                restoreDeferred = true;
+            }
+        }
+
+        internal void ResumeCleanup()
+        {
+            lock (syncRoot)
+            {
+                restoreDeferred = false;
+            }
+        }
+
+        private string ReadJournal()
+        {
+            FileStream stream;
+            try
+            {
+                stream = File.OpenRead(JournalPath);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
+            {
+                return null;
+            }
+
+            using (stream)
+            {
+                if (stream.Length <= 0 || stream.Length > MaximumJournalBytes)
+                {
+                    throw new InvalidDataException("복구 저널 파일 크기가 허용 범위를 벗어났습니다.");
+                }
+
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                return reader.ReadToEnd();
             }
         }
 
@@ -226,25 +270,9 @@ namespace MvcVisionSystem
                     $"복구 초안 보관 기간 {MaximumDraftAge.TotalDays:0}일을 초과했습니다.");
             }
 
-            if (!File.Exists(draft.ImagePath))
+            if (draft.ImageLength < 0 || draft.ImageLastWriteUtcTicks <= 0)
             {
-                throw new InvalidDataException("복구할 원본 이미지가 존재하지 않습니다.");
-            }
-
-            var imageInfo = new FileInfo(draft.ImagePath);
-            if (draft.ImageLength < 0 || imageInfo.Length != draft.ImageLength)
-            {
-                throw new InvalidDataException("복구할 원본 이미지 크기가 변경되었습니다.");
-            }
-            if (draft.ImageLastWriteUtcTicks <= 0
-                || imageInfo.LastWriteTimeUtc.Ticks != draft.ImageLastWriteUtcTicks)
-            {
-                throw new InvalidDataException("복구할 원본 이미지 수정 시간이 변경되었습니다.");
-            }
-            string actualImageSha256 = HashingService.ComputeFileSha256(draft.ImagePath, lowerCase: true);
-            if (!string.Equals(draft.ImageSha256, actualImageSha256, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException("복구할 원본 이미지 내용이 변경되었습니다.");
+                throw new InvalidDataException("복구 초안의 원본 이미지 정보가 올바르지 않습니다.");
             }
             if (draft.ImageWidth <= 0 || draft.ImageHeight <= 0)
             {
@@ -272,6 +300,24 @@ namespace MvcVisionSystem
                     throw new InvalidDataException(
                         $"복구 폴리곤 점 수가 허용 개수 {MaximumPolygonPointCount}개를 초과했습니다.");
                 }
+            }
+        }
+
+        private static void ValidateSourceImage(WpfCrashRecoveryDraft draft)
+        {
+            var imageInfo = new FileInfo(draft.ImagePath);
+            if (imageInfo.Length != draft.ImageLength)
+            {
+                throw new InvalidDataException("복구할 원본 이미지 크기가 변경되었습니다.");
+            }
+            if (imageInfo.LastWriteTimeUtc.Ticks != draft.ImageLastWriteUtcTicks)
+            {
+                throw new InvalidDataException("복구할 원본 이미지 수정 시간이 변경되었습니다.");
+            }
+            string actualImageSha256 = HashingService.ComputeFileSha256(draft.ImagePath, lowerCase: true);
+            if (!string.Equals(draft.ImageSha256, actualImageSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("복구할 원본 이미지 내용이 변경되었습니다.");
             }
         }
 
@@ -680,6 +726,13 @@ namespace MvcVisionSystem
                 string.Empty,
                 string.Empty);
 
+        internal static WpfCrashRecoveryReadResult Deferred(string error)
+            => new WpfCrashRecoveryReadResult(
+                WpfCrashRecoveryReadStatus.Deferred,
+                null,
+                error,
+                string.Empty);
+
         public static WpfCrashRecoveryReadResult Invalid(string error, string quarantinePath)
             => new WpfCrashRecoveryReadResult(
                 WpfCrashRecoveryReadStatus.Invalid,
@@ -692,6 +745,7 @@ namespace MvcVisionSystem
     {
         None,
         Available,
-        Invalid
+        Invalid,
+        Deferred
     }
 }

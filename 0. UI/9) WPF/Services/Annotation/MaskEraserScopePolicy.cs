@@ -13,6 +13,20 @@ namespace MvcVisionSystem
             IReadOnlyList<LabelingSegmentationObject> segments,
             Func<LabelingSegmentationObject, bool> canEditBase)
         {
+            LabelingSegmentationObject selectedSegment = scope == MaskEraserScope.SelectedObject
+                && selectedSegmentIndex >= 0 && selectedSegmentIndex < (segments?.Count ?? 0)
+                ? segments[selectedSegmentIndex]
+                : null;
+            return CanEdit(segment, scope, currentClassName, selectedSegment, canEditBase);
+        }
+
+        internal static bool CanEdit(
+            LabelingSegmentationObject segment,
+            MaskEraserScope scope,
+            string currentClassName,
+            LabelingSegmentationObject selectedSegment,
+            Func<LabelingSegmentationObject, bool> canEditBase)
+        {
             if (segment == null || !(canEditBase?.Invoke(segment) ?? true))
             {
                 return false;
@@ -24,9 +38,7 @@ namespace MvcVisionSystem
                     segment.ClassName,
                     currentClassName,
                     StringComparison.OrdinalIgnoreCase),
-                MaskEraserScope.SelectedObject => selectedSegmentIndex >= 0
-                    && selectedSegmentIndex < (segments?.Count ?? 0)
-                    && ReferenceEquals(segments[selectedSegmentIndex], segment),
+                MaskEraserScope.SelectedObject => ReferenceEquals(selectedSegment, segment),
                 _ => true
             };
         }

@@ -262,7 +262,8 @@ namespace MvcVisionSystem
                     item.IsLabeled,
                     item.IsSaveRequired,
                     item.ReviewState,
-                    item.QualityReviewState))
+                    item.QualityReviewState,
+                    item.HasSavedLabelFile))
                 .ToList();
             TrainingStepCompletionSnapshot completion = TrainingStepCompletionService.Build(
                 report,

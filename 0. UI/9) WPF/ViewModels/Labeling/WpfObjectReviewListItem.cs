@@ -32,6 +32,7 @@ namespace MvcVisionSystem
         private readonly string toolTip;
         private readonly System.Drawing.Rectangle? manualBounds;
         private bool isLocalizedEmptyRow;
+        private int duplicateBoxCount;
 
         public WpfObjectReviewListItem(
             string displayText,
@@ -44,7 +45,9 @@ namespace MvcVisionSystem
             string className = "",
             string objectKindText = "",
             int displayIndex = 0,
-            System.Drawing.Rectangle? manualBounds = null)
+            System.Drawing.Rectangle? manualBounds = null,
+            System.Drawing.Rectangle? duplicateBoxBounds = null,
+            object duplicateBoxIdentity = null)
         {
             this.displayText = displayText ?? string.Empty;
             this.toolTip = toolTip ?? string.Empty;
@@ -57,10 +60,42 @@ namespace MvcVisionSystem
             ClassName = className ?? string.Empty;
             this.objectKindText = objectKindText ?? string.Empty;
             this.displayIndex = displayIndex;
+            if (isEnabled && !string.IsNullOrWhiteSpace(className)
+                && duplicateBoxBounds is { Width: > 0, Height: > 0 } bounds)
+            {
+                DuplicateBoxKey = (className, bounds);
+                DuplicateBoxIdentity = duplicateBoxIdentity ?? this;
+            }
         }
 
-        public string DisplayText => isLocalizedEmptyRow ? ObjectReviewPresenter.EmptyText
-            : manualBounds.HasValue ? ObjectReviewPresenter.FormatManualSummary(displayIndex, ClassName, manualBounds.Value, objectKindText) : displayText;
+        public string DisplayText => WithDuplicateBoxText(isLocalizedEmptyRow ? ObjectReviewPresenter.EmptyText
+            : manualBounds.HasValue ? ObjectReviewPresenter.FormatManualSummary(displayIndex, ClassName, manualBounds.Value, objectKindText) : displayText);
+
+        public int DuplicateBoxCount => duplicateBoxCount;
+
+        public string DuplicateBoxText => duplicateBoxCount >= 2
+            ? string.Format(OpenVisionLanguageService.T("WpfObjectReview.Row.DuplicateBoxes"), duplicateBoxCount)
+            : string.Empty;
+
+        internal (string ClassName, System.Drawing.Rectangle Bounds)? DuplicateBoxKey { get; }
+
+        internal object DuplicateBoxIdentity { get; }
+
+        internal void SetDuplicateBoxCount(int count)
+        {
+            if (SetProperty(ref duplicateBoxCount, count, nameof(DuplicateBoxCount)))
+            {
+                OnPropertyChanged(nameof(DuplicateBoxText));
+                OnPropertyChanged(nameof(DisplayText));
+                OnPropertyChanged(nameof(Content));
+                OnPropertyChanged(nameof(ToolTip));
+            }
+        }
+
+        private string WithDuplicateBoxText(string text)
+            => duplicateBoxCount >= 2 ? $"{text} · {DuplicateBoxText}" : text;
+
+        internal bool IsLocalizedEmptyRow => isLocalizedEmptyRow;
 
         public string EmptyHintDisplayText => DisplayText.Replace("Ctrl+I", "Ctrl\u2060+\u2060I");
 
@@ -117,20 +152,21 @@ namespace MvcVisionSystem
                 ? OpenVisionLanguageService.T("WpfObjectReview.Session.None")
                 : $"{sessionStateBadgeText} · {OpenVisionLanguageService.T("WpfObjectReview.Session.CurrentImageOnly")}";
             OnPropertyChanged(nameof(ObjectKindText));
-            if (isLocalizedEmptyRow || manualBounds.HasValue)
+            if (duplicateBoxCount >= 2) OnPropertyChanged(nameof(DuplicateBoxText));
+            if (isLocalizedEmptyRow || manualBounds.HasValue || duplicateBoxCount >= 2)
             {
                 OnPropertyChanged(nameof(DisplayText));
                 OnPropertyChanged(nameof(EmptyHintDisplayText));
                 OnPropertyChanged(nameof(Content));
-                if (manualBounds.HasValue) OnPropertyChanged(nameof(ToolTip));
+                if (manualBounds.HasValue || duplicateBoxCount >= 2) OnPropertyChanged(nameof(ToolTip));
             }
         }
 
         public void ApplyClassBrush(System.Windows.Media.Brush brush)
             => ClassBrush = brush;
 
-        public string ToolTip => manualBounds.HasValue
-            ? ObjectReviewPresenter.FormatManualDetail(ClassName, manualBounds.Value, objectKindText) : toolTip;
+        public string ToolTip => WithDuplicateBoxText(manualBounds.HasValue
+            ? ObjectReviewPresenter.FormatManualDetail(ClassName, manualBounds.Value, objectKindText) : toolTip);
 
         public string SourceKey { get; }
 

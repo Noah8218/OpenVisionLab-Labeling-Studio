@@ -227,6 +227,11 @@ namespace MvcVisionSystem
 
             if (delta.RestoreRemovedSegment)
             {
+                if (!string.IsNullOrWhiteSpace(delta.ObjectId) && FindMaskDeltaComponent(manualSegments, delta) != null)
+                {
+                    return null;
+                }
+
                 return new WpfMaskSegmentHistoryDelta(
                     delta.SegmentIndex,
                     Rectangle.Empty,
@@ -290,12 +295,7 @@ namespace MvcVisionSystem
 
             if (!string.IsNullOrWhiteSpace(delta.ObjectId))
             {
-                LabelingSegmentationObject byId = manualSegments.FirstOrDefault(segment =>
-                    string.Equals(segment?.ObjectId, delta.ObjectId, StringComparison.Ordinal));
-                if (byId != null)
-                {
-                    return byId;
-                }
+                return FindMaskDeltaComponent(manualSegments, delta);
             }
 
             int sourceIndex = delta.SegmentIndex - (siblingDeltas ?? Array.Empty<WpfMaskSegmentHistoryDelta>())
@@ -378,7 +378,15 @@ namespace MvcVisionSystem
             {
                 if (delta.RemoveCreatedSegment)
                 {
-                    if (delta.SegmentIndex >= 0 && delta.SegmentIndex < manualSegments.Count)
+                    if (!string.IsNullOrWhiteSpace(delta.ObjectId))
+                    {
+                        LabelingSegmentationObject component = FindMaskDeltaComponent(manualSegments, delta);
+                        if (component != null)
+                        {
+                            manualSegments.Remove(component);
+                        }
+                    }
+                    else if (delta.SegmentIndex >= 0 && delta.SegmentIndex < manualSegments.Count)
                     {
                         manualSegments.RemoveAt(delta.SegmentIndex);
                     }
@@ -402,6 +410,11 @@ namespace MvcVisionSystem
         {
             if (delta.RestoreRemovedSegment)
             {
+                if (!string.IsNullOrWhiteSpace(delta.ObjectId) && FindMaskDeltaComponent(manualSegments, delta) != null)
+                {
+                    return null;
+                }
+
                 var restored = new LabelingSegmentationObject(Array.Empty<Point>(), CloneClassItem(delta.ClassItem))
                 {
                     ClassName = delta.ClassName ?? string.Empty,
@@ -423,12 +436,7 @@ namespace MvcVisionSystem
 
             if (!string.IsNullOrWhiteSpace(delta.ObjectId))
             {
-                LabelingSegmentationObject byId = manualSegments.FirstOrDefault(segment =>
-                    string.Equals(segment?.ObjectId, delta.ObjectId, StringComparison.Ordinal));
-                if (byId != null)
-                {
-                    return byId;
-                }
+                return FindMaskDeltaComponent(manualSegments, delta);
             }
 
             if (delta.SegmentIndex < 0 || delta.SegmentIndex >= manualSegments.Count)
@@ -437,6 +445,32 @@ namespace MvcVisionSystem
             }
 
             return manualSegments[delta.SegmentIndex];
+        }
+
+        private static LabelingSegmentationObject FindMaskDeltaComponent(
+            IEnumerable<LabelingSegmentationObject> manualSegments,
+            WpfMaskSegmentHistoryDelta delta)
+        {
+            LabelingSegmentationObject only = null;
+            LabelingSegmentationObject exact = null;
+            int sameId = 0;
+            foreach (var segment in manualSegments)
+            {
+                if (segment == null || !string.Equals(segment.ObjectId, delta.ObjectId, StringComparison.Ordinal))
+                    continue;
+
+                sameId++;
+                only = segment;
+                if (segment.ComponentIndex != delta.ComponentIndex) continue;
+                if (exact != null) return null;
+                exact = segment;
+            }
+
+            // An unsplit mask starts at -1 and its first persisted component is numbered 0.
+            if (exact == null && sameId == 1
+                && (only.ComponentIndex, delta.ComponentIndex) is (-1, 0) or (0, -1))
+                return only;
+            return exact;
         }
 
         private static void RestoreMaskDeltaPixels(

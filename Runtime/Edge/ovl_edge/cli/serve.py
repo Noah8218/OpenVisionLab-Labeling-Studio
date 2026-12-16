@@ -147,7 +147,7 @@ class Worker:
     cleared: bool = False  # requester cleared pending after last_key was written
     releases: ReleaseManager | None = None  # set when the worker runs from a release registry
     shadow: ShadowRunner | None = None
-    _shadow_job: tuple | None = None  # (image, active code) of the last request, for shadow comparison
+    _shadow_job: tuple[Snapshot, np.ndarray, int] | None = None
     cases: CaseRecorder | None = None  # field-feedback capture (ovl_edge.case_capture)
     rule_min_score: float = 0.25
 
@@ -296,8 +296,10 @@ class Worker:
                     self.observe(stage, ms / 1e3, verdict.tier)
                 decision = verdict.decision
                 code = decision.code
-                if not canary:
-                    self._shadow_job = (image, int(code))
+                if not canary and self.releases is not None:
+                    snapshot = self.releases.current
+                    if snapshot.mode == "shadow" and snapshot.candidate is not None:
+                        self._shadow_job = (snapshot, image, int(code))
                 self.capture_case(request, data, image, verdict, chain, rule_sha)
         except FileNotFoundError:
             code = ResultCode.INPUT_MISMATCH
@@ -357,10 +359,10 @@ class Worker:
         job, self._shadow_job = self._shadow_job, None
         if job is None or self.releases is None or self.shadow is None:
             return
-        snapshot = self.releases.current
-        if snapshot.mode == "shadow" and snapshot.candidate is not None:
-            image, code = job
-            self.shadow.submit(snapshot.candidate, snapshot.active.release.id, image, code, result.session, result.seq, result.frame_sha_prefix.hex())
+        snapshot, image, code = job
+        if snapshot is self.releases.current and snapshot.candidate is not None:
+            self.shadow.submit(snapshot.candidate, snapshot.active.release.id, image, code, result.session, result.seq,
+                               result.frame_sha_prefix.hex(), snapshot.revision)
 
     def step(self, transport) -> None:
         """One poll of the request slot."""

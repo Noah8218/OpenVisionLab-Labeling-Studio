@@ -151,7 +151,8 @@ namespace MvcVisionSystem
             float minimumConfidence,
             Func<YoloWorkerSmokeCandidate, Rectangle> getBounds,
             Func<Rectangle, WpfCandidateOverlapInfo> getOverlap,
-            bool resultOnly = false)
+            bool resultOnly = false,
+            bool hasClassFilter = false)
         {
             var rows = new List<WpfCandidateReviewListItem>();
             IReadOnlyList<YoloWorkerSmokeCandidate> pending = pendingCandidates ?? Array.Empty<YoloWorkerSmokeCandidate>();
@@ -170,12 +171,13 @@ namespace MvcVisionSystem
 
             if (visible.Count == 0)
             {
+                string emptyDetail = OpenVisionLanguageService.T(hasClassFilter ? "WpfCandidate.Filter.Empty" : "WpfCandidate.List.FilteredEmpty.Detail");
                 rows.Add(WpfCandidateReviewListItem.Empty(
                     OpenVisionLanguageService.T("WpfCandidate.List.FilteredEmpty.Title"),
-                    OpenVisionLanguageService.T("WpfCandidate.List.FilteredEmpty.Detail")));
+                    emptyDetail));
                 return new WpfCandidateReviewListPresentation(
                     rows,
-                    string.Format(CultureInfo.CurrentCulture, OpenVisionLanguageService.T("WpfCandidate.List.FilteredEmpty.Summary"), confidenceFilter.ToString("P0", CultureInfo.CurrentCulture)),
+                    hasClassFilter ? emptyDetail : string.Format(CultureInfo.CurrentCulture, OpenVisionLanguageService.T("WpfCandidate.List.FilteredEmpty.Summary"), confidenceFilter.ToString("P0", CultureInfo.CurrentCulture)),
                     null);
             }
 

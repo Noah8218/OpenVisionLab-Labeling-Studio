@@ -123,21 +123,38 @@ namespace MvcVisionSystem
                 return false;
             }
 
+            if (result.Status == WpfCrashRecoveryReadStatus.Deferred)
+            {
+                context.AppendLog(string.Format(System.Globalization.CultureInfo.CurrentCulture,
+                    OpenVisionLab.OpenVisionLanguageService.T("WpfCrashRecovery.DeferredLog"), result.Error));
+                return false;
+            }
+
             WpfMessageDialogResult decision = ShowCrashRecoveryPrompt(result.Draft);
             if (decision != WpfMessageDialogResult.Yes)
             {
-                DiscardCrashRecoveryJournal();
+                if (decision == WpfMessageDialogResult.No)
+                {
+                    context.JournalService.ResumeCleanup();
+                    DiscardCrashRecoveryJournal();
+                }
+                else
+                {
+                    context.JournalService.DeferRestore();
+                }
+
                 context.AppendLog(OpenVisionLab.OpenVisionLanguageService.T("WpfCrashRecovery.StartWithoutDraft"));
                 return false;
             }
 
             if (!TryRestoreCrashRecoveryDraft(result.Draft))
             {
+                context.JournalService.DeferRestore();
                 context.ShowRestoreFailureDialog();
-                DiscardCrashRecoveryJournal();
                 return false;
             }
 
+            context.JournalService.ResumeCleanup();
             return true;
         }
 

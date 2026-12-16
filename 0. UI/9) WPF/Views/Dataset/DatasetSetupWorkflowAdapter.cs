@@ -528,6 +528,7 @@ namespace MvcVisionSystem
                 string message = result.Failure switch
                 {
                     WpfDatasetSetupExecutionFailure.InvalidRecipeMetadata => datasetSetupPresentationService.BuildInvalidRecipeMetadataMessage(),
+                    WpfDatasetSetupExecutionFailure.DuplicateRecipeName => OpenVisionLanguageService.T("WpfDatasetSetup.Error.DuplicateRecipeName"),
                     WpfDatasetSetupExecutionFailure.DuplicateOutputRoot => datasetSetupPresentationService.BuildDuplicateOutputRootMessage(result.ExistingRecipeName),
                     WpfDatasetSetupExecutionFailure.SamplePreset => datasetSetupPresentationService.BuildSamplePresetFailureMessage(result.SampleError),
                     WpfDatasetSetupExecutionFailure.RecipePersistence => datasetSetupPresentationService.BuildRecipePersistenceFailureMessage(result.PersistenceError),

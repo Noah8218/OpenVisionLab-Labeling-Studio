@@ -507,7 +507,17 @@
                         <DataTemplate>
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="16" /><ColumnDefinition Width="8" /><ColumnDefinition Width="14" /><ColumnDefinition Width="8" /><ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <Border Width="12" Height="12" CornerRadius="3" Background="{Binding DrawBrush}" VerticalAlignment="Center" />
+                                <Border x:Name="ReferenceClassColor" Width="12" Height="12" CornerRadius="3" Background="{Binding DrawBrush}" VerticalAlignment="Center">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding DataContext.C3DReviewViewModel.IsPointCloudActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                    <Setter Property="Visibility" Value="Hidden" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
                                 <TextBlock Grid.Column="2" Text="{Binding ShortcutIndex}" FontFamily="Consolas" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource RecipeDisabledTextBrush}" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="4" Text="{Binding Text}" FontFamily="{DynamicResource UiFontFamily}" FontSize="13" FontWeight="Normal" LineHeight="18.85" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="6" Text="{Binding ObjectCountText}" FontFamily="{DynamicResource UiFontFamily}" FontSize="12" FontWeight="Normal" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource RecipeMutedTextBrush}" VerticalAlignment="Center" />
@@ -573,21 +583,25 @@
                            TextWrapping="Wrap"
                            Margin="0,3,0,0" />
                 <Grid Margin="0,6,0,0">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <WrapPanel VerticalAlignment="Center">
-                <TextBlock x:Name="ObjectReviewSummaryText"
-                           AutomationProperties.AutomationId="ObjectReviewSummaryText"
-                           Text="{Binding SummaryText}"
-                           Foreground="{DynamicResource RecipeMutedTextBrush}"
-                           FontFamily="{DynamicResource UiFontFamily}"
-                           FontSize="12" FontWeight="SemiBold" LineHeight="17.4" LineStackingStrategy="BlockLineHeight"
-                           TextWrapping="Wrap"
-                           Margin="0" />
+                        <TextBlock x:Name="ObjectReviewSummaryText"
+                                   AutomationProperties.AutomationId="ObjectReviewSummaryText"
+                                   Text="{Binding SummaryText}"
+                                   Foreground="{DynamicResource RecipeMutedTextBrush}"
+                                   FontFamily="{DynamicResource UiFontFamily}"
+                                   FontSize="12" FontWeight="SemiBold" LineHeight="17.4" LineStackingStrategy="BlockLineHeight"
+                                   TextWrapping="Wrap" />
                         <TextBlock Text="{Binding CandidateReviewViewModel.CandidateCountSummaryText, ElementName=ObjectReviewRoot}"
                                    Visibility="{Binding CandidateReviewViewModel.CandidateInteractionVisibility, ElementName=ObjectReviewRoot, FallbackValue=Collapsed, TargetNullValue=Collapsed}"
-                                   Foreground="{DynamicResource RecipeMutedTextBrush}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                   Foreground="{DynamicResource RecipeMutedTextBrush}" FontSize="12" Margin="8,0,0,0"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" />
                     </WrapPanel>
-                    <Button x:Name="ObjectReviewToggleAllVisibilityButton" Grid.Column="1" Width="30" Height="24" MinHeight="24" Padding="0" Margin="8,0,0,0"
+                    <Button x:Name="ObjectReviewToggleAllVisibilityButton" Grid.Column="2" Width="30" Height="24" MinHeight="24" Padding="0" Margin="8,0,0,0"
                             Style="{StaticResource RecipeButtonBaseStyle}" Command="{Binding ToggleAllObjectsHiddenCommand}"
                             ToolTip="{Binding DataContext.LanguageViewModel[WpfObjectReview.All.Visibility], RelativeSource={RelativeSource AncestorType=Window}}"
                             AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
@@ -595,12 +609,45 @@
                     </Button>
                     <Button x:Name="InlineConfirmAllCandidatesButton" Grid.Column="1"
                             AutomationProperties.AutomationId="InlineConfirmAllCandidatesButton"
-                            Content="{Binding DataContext.LanguageViewModel[WpfCandidate.ConfirmVisible.Save], RelativeSource={RelativeSource AncestorType=Window}}"
-                            Style="{StaticResource RecipeButtonBaseStyle}" Height="26" MinHeight="26" Padding="8,3" FontSize="12" Margin="8,0,38,0"
+                            Content="{Binding CandidateReviewViewModel.VisibleConfirmationText, ElementName=ObjectReviewRoot}"
+                            AutomationProperties.Name="{Binding CandidateReviewViewModel.VisibleConfirmationText, ElementName=ObjectReviewRoot}"
+                            Style="{StaticResource RecipeButtonBaseStyle}" Height="26" MinHeight="26" Padding="8,3" FontSize="12" Margin="8,0,0,0"
                             IsEnabled="{Binding CandidateReviewViewModel.IsConfirmAllEnabled, ElementName=ObjectReviewRoot, FallbackValue=False, TargetNullValue=False}"
                             Visibility="{Binding CandidateReviewViewModel.CandidateInteractionVisibility, ElementName=ObjectReviewRoot, FallbackValue=Collapsed, TargetNullValue=Collapsed}"
                             ToolTip="{Binding CandidateReviewViewModel.ConfirmAllToolTip, ElementName=ObjectReviewRoot}"
                             Command="{Binding CandidateReviewViewModel.ConfirmAllCommand, ElementName=ObjectReviewRoot}" />
+                </Grid>
+                <Grid x:Name="InlineCandidateFilterPanel"
+                      DataContext="{Binding CandidateReviewViewModel, ElementName=ObjectReviewRoot}"
+                      Visibility="{Binding CandidateInteractionVisibility, FallbackValue=Collapsed, TargetNullValue=Collapsed}"
+                      Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.Class]}"
+                               Foreground="{DynamicResource RecipeMutedTextBrush}" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <ComboBox x:Name="InlineCandidateClassFilterComboBox" Grid.Column="1" Grid.ColumnSpan="2"
+                              Height="Auto" MinHeight="26" Padding="6,2"
+                              ItemsSource="{Binding CandidateClassFilters}"
+                              SelectedItem="{Binding SelectedCandidateClassFilter, Mode=TwoWay}"
+                              ItemTemplate="{StaticResource CandidateClassFilterItemTemplate}"
+                              ToolTip="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.ClassFilter.ToolTip]}"
+                              AutomationProperties.AutomationId="InlineCandidateClassFilterComboBox"
+                              AutomationProperties.Name="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.Class]}" />
+                    <TextBlock Grid.Row="1"
+                               Text="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.Confidence]}"
+                               Foreground="{DynamicResource RecipeMutedTextBrush}" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <Slider x:Name="InlineCandidateConfidenceSlider" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="1" MinHeight="30"
+                            Value="{Binding DisplayConfidence, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            AutomationProperties.Name="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.Confidence]}" />
+                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding ConfidenceText}" FontFamily="Consolas" FontSize="12"
+                               Margin="8,0,0,0" VerticalAlignment="Center" />
                 </Grid>
                 <TextBlock x:Name="ObjectReviewModeDetailText"
                            AutomationProperties.AutomationId="ObjectReviewModeDetailText"
@@ -627,14 +674,6 @@
                   Header="{Binding DataContext.LanguageViewModel[WpfObjectReview.Advanced.Title], RelativeSource={RelativeSource AncestorType=Window}}"
                   IsExpanded="False" Margin="0,8,0,0"><Expander.Style><Style TargetType="Expander" BasedOn="{StaticResource DatasetExpanderStyle}"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding DataContext.ShellViewModel.IsLabelingStageActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/><Condition Binding="{Binding DataContext.ImageQueueViewModel.IsAnomalyImageReviewMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/><Condition Binding="{Binding DataContext.ImageQueueViewModel.IsAnomalyGridActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/><Condition Binding="{Binding IsLabelingModeActive}" Value="True"/><Condition Binding="{Binding SelectedObject}" Value="{x:Null}"/><Condition Binding="{Binding CandidateReviewViewModel.CandidateInteractionVisibility, ElementName=ObjectReviewRoot, FallbackValue=Collapsed, TargetNullValue=Collapsed}" Value="Collapsed"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Collapsed"/></MultiDataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding DataContext.ShellViewModel.IsLabelingStageActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/><Condition Binding="{Binding DataContext.ImageQueueViewModel.IsAnomalyImageReviewMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/><Condition Binding="{Binding DataContext.ImageQueueViewModel.IsAnomalyGridActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/><Condition Binding="{Binding DataContext.CanvasPanelViewModel.SelectedAnnotationTool.Tool, RelativeSource={RelativeSource AncestorType=Window}}" Value="{x:Static local:WpfAnnotationTool.Rectangle}"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></Expander.Style>
             <StackPanel>
-                <StackPanel x:Name="InlineCandidateFilterPanel" DataContext="{Binding CandidateReviewViewModel, ElementName=ObjectReviewRoot}"
-                            Visibility="{Binding CandidateInteractionVisibility, FallbackValue=Collapsed, TargetNullValue=Collapsed}" Margin="0,0,0,12">
-                    <TextBlock Text="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Inline.Confidence]}" FontSize="12" Foreground="{DynamicResource RecipeMutedTextBrush}" Margin="0,0,0,4" />
-                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <Slider x:Name="InlineCandidateConfidenceSlider" Minimum="0" Maximum="1" Value="{Binding DisplayConfidence, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinHeight="30" />
-                        <TextBlock Grid.Column="1" Text="{Binding ConfidenceText}" FontFamily="Consolas" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" />
-                    </Grid>
-                </StackPanel>
         <Border x:Name="ObjectReviewCurrentTaskPanel"
                 AutomationProperties.AutomationId="ObjectReviewCurrentTaskPanel"
                 Background="{DynamicResource RecipeSurfaceBrush}"
@@ -813,7 +852,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding DataContext.LanguageViewModel[WpfObjectReview.MaskQuality.Analyze], RelativeSource={RelativeSource AncestorType=Window}}"
+                        <TextBlock Text="{Binding DataContext.LanguageViewModel[WpfObjectReview.MaskQuality.SmallArea], RelativeSource={RelativeSource AncestorType=Window}}"
                                    Foreground="{DynamicResource SecondaryTextBrush}"
                                    FontFamily="{DynamicResource UiFontFamily}"
                                    FontSize="10"
@@ -847,22 +886,26 @@
                                  Text="{Binding HoleMaximumArea, UpdateSourceTrigger=PropertyChanged}"
                                  ToolTip="{Binding DataContext.LanguageViewModel[WpfObjectReview.MaskQuality.HoleArea.ToolTip], RelativeSource={RelativeSource AncestorType=Window}}"
                                  AutomationProperties.AutomationId="MaskQualityHoleMaximumAreaTextBox" />
-                        <TextBlock Grid.Row="1" Grid.ColumnSpan="3"
-                                   Text="{Binding MaskQualityThresholdSummaryText}"
-                                   Foreground="{DynamicResource SecondaryTextBrush}"
-                                   FontSize="9"
-                                   VerticalAlignment="Center"
-                                   Margin="0,5,6,0"
-                                   TextWrapping="Wrap" />
-                        <ui:Button Grid.Row="1" Grid.Column="3"
-                                   Style="{StaticResource ObjectReviewButtonStyle}"
-                                   Height="24"
-                                   Padding="7,0"
-                                   Margin="0,5,0,0"
-                                   Content="{Binding DataContext.LanguageViewModel[WpfObjectReview.MaskQuality.Analyze], RelativeSource={RelativeSource AncestorType=Window}}"
-                                   Command="{Binding AnalyzeMaskQualityCommand}"
-                                   ToolTip="{Binding DataContext.LanguageViewModel[WpfObjectReview.MaskQuality.Analyze.ToolTip], RelativeSource={RelativeSource AncestorType=Window}}"
-                                   AutomationProperties.AutomationId="AnalyzeMaskQualityButton" />
+                        <Grid Grid.Row="1" Grid.ColumnSpan="4" Margin="0,5,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding MaskQualityThresholdSummaryText}"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       FontSize="9"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,6,0"
+                                       TextWrapping="Wrap" />
+                            <ui:Button Grid.Column="1"
+                                       Style="{StaticResource ObjectReviewButtonStyle}"
+                                       Height="24"
+                                       Padding="7,0"
+                                       Content="{Binding DataContext.LanguageViewModel[WpfObjectReview.MaskQuality.Analyze], RelativeSource={RelativeSource AncestorType=Window}}"
+                                       Command="{Binding AnalyzeMaskQualityCommand}"
+                                       ToolTip="{Binding DataContext.LanguageViewModel[WpfObjectReview.MaskQuality.Analyze.ToolTip], RelativeSource={RelativeSource AncestorType=Window}}"
+                                       AutomationProperties.AutomationId="AnalyzeMaskQualityButton" />
+                        </Grid>
                     </Grid>
                     <Grid Grid.Row="5" Margin="0,5,0,0">
                         <Grid.ColumnDefinitions>
@@ -1762,7 +1805,28 @@
                  VirtualizingPanel.VirtualizationMode="Recycling"
                  mvvm:InputCommandBehaviors.SelectedItemChangedCommand="{Binding ObjectSelectionChangedCommand}"
                  mvvm:InputCommandBehaviors.PreviewKeyInputCommand="{Binding ObjectPreviewKeyDownCommand}">
-            <ListBox.Style><Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}"><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding DataContext.ShellViewModel.IsLabelingStageActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/><Condition Binding="{Binding DataContext.ShellViewModel.IsSavedLabelsShortcutActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/><Condition Binding="{Binding DataContext.ImageQueueViewModel.IsAnomalyImageReviewMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Template" Value="{Binding Template, ElementName=ObjectReviewReferenceClassListBox}"/></MultiDataTrigger></Style.Triggers></Style></ListBox.Style>
+            <ListBox.Style>
+                <Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+                    <Style.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding DataContext.ShellViewModel.IsLabelingStageActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                <Condition Binding="{Binding DataContext.ShellViewModel.IsSavedLabelsShortcutActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                <Condition Binding="{Binding DataContext.ImageQueueViewModel.IsAnomalyImageReviewMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="False" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Template" Value="{Binding Template, ElementName=ObjectReviewReferenceClassListBox}" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding DataContext.ShellViewModel.IsLabelingStageActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                <Condition Binding="{Binding DataContext.ImageQueueViewModel.IsAnomalyImageReviewMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="False" />
+                                <Condition Binding="{Binding HasObjectListContent}" Value="False" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ListBox.Style>
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <StackPanel>
@@ -1805,6 +1869,21 @@
                                 <iconPacks:PackIconMaterial Kind="Close" Width="14" Height="14" />
                             </ui:Button>
                         </Grid>
+                        <TextBlock x:Name="ObjectRowDuplicateBoxText" Text="{Binding DuplicateBoxText}"
+                                   AutomationProperties.AutomationId="ObjectRowDuplicateBoxText"
+                                   AutomationProperties.Name="{Binding DuplicateBoxText}"
+                                   Margin="16,2,0,0" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource RecipeMutedTextBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding DuplicateBoxCount}" Value="0">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <StackPanel x:Name="ObjectRowStateDetails" Orientation="Horizontal">
                             <StackPanel.Style>
                                 <Style TargetType="StackPanel">
@@ -1855,7 +1934,7 @@
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate><DataTemplate>
                 <StackPanel>
-                    <TextBlock Text="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Inline.Filtered]}" TextWrapping="Wrap" Foreground="{DynamicResource RecipeMutedTextBrush}">
+                    <TextBlock Text="{Binding Source={x:Static local:WpfLocalizationViewModel.Instance}, Path=[WpfCandidate.Filter.Empty]}" TextWrapping="Wrap" Foreground="{DynamicResource RecipeMutedTextBrush}">
                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding IsEnabled}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
                     <Grid Visibility="{Binding IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -1891,6 +1970,68 @@
                 </StackPanel>
             </DataTemplate></ListBox.ItemTemplate>
         </ListBox>
+        <Border x:Name="C3DReviewList" AutomationProperties.AutomationId="C3DReviewList"
+                DataContext="{Binding DataContext.C3DReviewViewModel, RelativeSource={RelativeSource AncestorType=Window}}"
+                Visibility="{Binding HasList, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"
+                BorderBrush="{DynamicResource RecipeBorderBrush}" BorderThickness="0,1,0,1" Padding="14,12">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Margin" Value="0,8,0,0" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding DataContext.ShellViewModel.IsSavedLabelsShortcutActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                            <Setter Property="Margin" Value="-14,8,-14,0" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel TextElement.FontFamily="{DynamicResource UiFontFamily}" TextElement.FontSize="12"
+                        TextElement.Foreground="{DynamicResource RecipeTextBrush}">
+                <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="PointCloudOpen" DockPanel.Dock="Right" AutomationProperties.AutomationId="PointCloudOpen"
+                            Style="{StaticResource RecipeSecondaryButtonStyle}" Width="76" Height="24" MinHeight="24" FontSize="12" Padding="4,2"
+                            Content="{Binding [WpfPointCloud.Open], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                            Command="{Binding OpenPointCloudCommand}" />
+                    <Button x:Name="C3DPreviousOpen" DockPanel.Dock="Right" AutomationProperties.AutomationId="C3DPreviousOpen"
+                            Style="{StaticResource RecipeSecondaryButtonStyle}" Width="76" Height="24" MinHeight="24"
+                            FontSize="12" Padding="4,2" Margin="0,0,6,0" ToolTip="{Binding PreviousIdentity}"
+                            Content="{Binding DataContext.LanguageViewModel[WpfRejection.Previous], RelativeSource={RelativeSource AncestorType=Window}}"
+                            Command="{Binding PreviousCommand}" />
+                    <TextBlock Text="{Binding [WpfC3D.ListTitle], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                               FontWeight="SemiBold" Foreground="{DynamicResource RecipeMutedTextBrush}" VerticalAlignment="Center" />
+                </DockPanel>
+                <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,3">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding IdentityText}" ToolTip="{Binding IdentityText}" TextTrimming="CharacterEllipsis"
+                                                   LineHeight="17.4" LineStackingStrategy="BlockLineHeight" />
+                                        <TextBlock Text="{Binding CaptureText}" ToolTip="{Binding CaptureText}" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource RecipeMutedTextBrush}" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" />
+                                        <TextBlock x:Name="C3DRejectionStatus" Text="{Binding RejectionText}" ToolTip="{Binding RejectionText}"
+                                                   Visibility="{Binding HasRejection, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                   Foreground="#FFB3B3" LineHeight="17.4" LineStackingStrategy="BlockLineHeight"
+                                                   TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Height="24" MinHeight="24" Padding="8,2" FontSize="12" VerticalAlignment="Center"
+                                            Style="{StaticResource RecipeSecondaryButtonStyle}" AutomationProperties.AutomationId="C3DOpen"
+                                            Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}" Content="{Binding [WpfC3D.Open], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <TextBlock x:Name="PointCloudOpenError" Text="{Binding PointCloudOpenErrorText}" ToolTip="{Binding PointCloudOpenErrorText}"
+                           Visibility="{Binding PointCloudOpenFailed, Converter={StaticResource BooleanToVisibilityConverter}}"
+                           Foreground="#F6C76D" TextWrapping="Wrap" Margin="0,4,0,0" />
+                <TextBlock Text="{Binding [WpfC3D.OpenFailed], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                           Visibility="{Binding OpenFailed, Converter={StaticResource BooleanToVisibilityConverter}}"
+                           Foreground="#F6C76D" TextWrapping="Wrap" Margin="0,4,0,0" />
+            </StackPanel>
+        </Border>
         </StackPanel>
         <StackPanel Grid.Row="3">
             <StackPanel.Style>
@@ -1959,9 +2100,6 @@
                     </Border>
                 </StackPanel>
             </CheckBox>
-            <TextBlock Text="{Binding DataContext.LanguageViewModel[WpfCanvas.NoObject.Selection.Hint], RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay, Converter={StaticResource CandidateReviewWordBoundaryConverter}}"
-                       AutomationProperties.Name="{Binding DataContext.LanguageViewModel[WpfCanvas.NoObject.Selection.Hint], RelativeSource={RelativeSource AncestorType=Window}}"
-                       Foreground="{DynamicResource RecipeDisabledTextBrush}" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" FontSize="12" TextWrapping="Wrap" />
             <TextBlock x:Name="ObjectReviewActiveImageSplitStatusText" FontSize="12" FontWeight="Normal" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" Foreground="{DynamicResource RecipeDisabledTextBrush}" Margin="0,8,0,0">
                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding DataContext.ImageQueueViewModel.ActiveQueueItem, RelativeSource={RelativeSource AncestorType=Window}}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                 <Run Text="{Binding DataContext.LanguageViewModel[WpfLabeling.Image.Split], RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}" /><Run Text=" " /><Run Text="{Binding DataContext.ImageQueueViewModel.ActiveQueueItem.DatasetSplitText, RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding DataContext.ImageQueueViewModel.ActiveQueueItem.DatasetReviewStatusText, RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}" />
@@ -1991,6 +2129,55 @@
                             </Border>
                         </Grid>
                     </ui:Button>
+                    <Grid x:Name="ObjectReviewPreviousBoxActions" Margin="0,6,0,0" Visibility="{Binding DataContext.CanvasPanelViewModel.PreviousBoxVisibility, RelativeSource={RelativeSource AncestorType={x:Type Window}}}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <ui:Button x:Name="ObjectReviewFindPreviousBoxButton" Grid.Column="0" Grid.ColumnSpan="2"
+                                   AutomationProperties.AutomationId="ObjectReviewFindPreviousBoxButton"
+                                   AutomationProperties.Name="{Binding DataContext.LanguageViewModel[WpfCanvas.PreviousBox.Find], RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   Style="{StaticResource RecipeSecondaryButtonStyle}" MinHeight="24" Padding="8,2" FontSize="12" FontFamily="{DynamicResource UiFontFamily}"
+                                   HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch"
+                                   Visibility="{Binding DataContext.CanvasPanelViewModel.FindPreviousBoxVisibility, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   Command="{Binding DataContext.CanvasPanelViewModel.FindPreviousBoxCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   ToolTip="{Binding DataContext.CanvasPanelViewModel.FindPreviousBoxToolTip, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" ToolTipService.ShowOnDisabled="True">
+                            <TextBlock Text="{Binding DataContext.LanguageViewModel[WpfCanvas.PreviousBox.Find], RelativeSource={RelativeSource AncestorType={x:Type Window}}}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </ui:Button>
+                        <TextBlock x:Name="ObjectReviewPreviousBoxSearchingText" VerticalAlignment="Center" Margin="8,2,6,2"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" FontFamily="{DynamicResource UiFontFamily}"
+                                   Text="{Binding DataContext.LanguageViewModel[WpfCanvas.PreviousBox.Searching], RelativeSource={RelativeSource AncestorType={x:Type Window}}}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                   Visibility="{Binding DataContext.CanvasPanelViewModel.PreviousBoxSearchingVisibility, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" />
+                        <ui:Button x:Name="ObjectReviewApplyPreviousBoxButton" Grid.Column="0"
+                                   AutomationProperties.AutomationId="ObjectReviewApplyPreviousBoxButton"
+                                   AutomationProperties.Name="{Binding DataContext.LanguageViewModel[WpfCanvas.PreviousBox.Apply], RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   Style="{StaticResource RecipeSecondaryButtonStyle}" MinHeight="24" Padding="8,2" FontSize="12" FontFamily="{DynamicResource UiFontFamily}"
+                                   HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                                   Visibility="{Binding DataContext.CanvasPanelViewModel.ApplyPreviousBoxVisibility, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   Command="{Binding DataContext.CanvasPanelViewModel.ApplyPreviousBoxCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}">
+                            <TextBlock Text="{Binding DataContext.LanguageViewModel[WpfCanvas.PreviousBox.Apply], RelativeSource={RelativeSource AncestorType={x:Type Window}}}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </ui:Button>
+                        <ui:Button x:Name="ObjectReviewCancelPreviousBoxButton" Grid.Column="1" Margin="6,0,0,0"
+                                   AutomationProperties.AutomationId="ObjectReviewCancelPreviousBoxButton"
+                                   AutomationProperties.Name="{Binding DataContext.LanguageViewModel[WpfCanvas.PreviousBox.Cancel], RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   Style="{StaticResource RecipeSecondaryButtonStyle}" MinHeight="24" Padding="8,2" FontSize="12" FontFamily="{DynamicResource UiFontFamily}"
+                                   HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                                   Visibility="{Binding DataContext.CanvasPanelViewModel.CancelPreviousBoxVisibility, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   Command="{Binding DataContext.CanvasPanelViewModel.CancelPreviousBoxCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}">
+                            <TextBlock Text="{Binding DataContext.LanguageViewModel[WpfCanvas.PreviousBox.Cancel], RelativeSource={RelativeSource AncestorType={x:Type Window}}}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </ui:Button>
+                    </Grid>
+                    <TextBlock x:Name="ObjectReviewInspectionModelSummary" Text="{Binding InspectionModelSummary}"
+                               Foreground="{DynamicResource RecipeDisabledTextBrush}" FontSize="12"
+                               LineHeight="17.4" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" Margin="0,6,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                                    <DataTrigger Binding="{Binding DataContext.ImageQueueViewModel.IsAnomalyImageReviewMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </StackPanel>
             </Border>
         </StackPanel>

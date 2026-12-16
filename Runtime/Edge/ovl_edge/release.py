@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import shutil
 from dataclasses import asdict, dataclass, field
@@ -168,11 +169,43 @@ class GateCriteria:
     max_dropped_ratio: float = 0.05  # shadow jobs skipped because the shadow queue was full
 
 
+_OUTCOMES = ("agree", "ng_to_pass", "pass_to_ng", "other")
+_COUNTS = ("compared", *_OUTCOMES, "dropped", "errors")
+
+
+def _valid_measurements(report: dict, *, complete: bool = False) -> bool:
+    if not isinstance(report, dict):
+        return False
+    counts = {key: report.get(key, None if complete else 0) for key in _COUNTS}
+    if any(type(count) is not int or count < 0 for count in counts.values()):
+        return False
+    compared = counts["compared"]
+    outcomes = sum(counts[key] for key in _OUTCOMES)
+    if outcomes > compared or (complete and outcomes != compared):
+        return False
+    timing = report.get("candidate_ms", {})
+    if not isinstance(timing, dict) or any(
+        type(value) not in (int, float) or not 0 <= value < math.inf for value in timing.values()
+    ):
+        return False
+    if complete:
+        if not compared:
+            return timing == {}
+        return "p50" in timing and "p99" in timing and timing["p50"] <= timing["p99"]
+    return True
+
+
 def gate(report: dict | None, criteria: GateCriteria) -> list[str]:
     """Reasons the candidate may not be promoted (empty list = pass)."""
     if not report:
         return ["no shadow report for the candidate"]
+    if not _valid_measurements(report):
+        return ["invalid shadow report measurements"]
     reasons = []
+    if report.get("errors", 0):
+        reasons.append(f"{report['errors']} shadow inference errors")
+    if report.get("other", 0):
+        reasons.append(f"{report['other']} shadow comparisons with non-PASS/NG verdicts")
     compared = int(report.get("compared", 0))
     if compared < criteria.min_compared:
         reasons.append(f"only {compared} shadow comparisons (need {criteria.min_compared})")
@@ -195,6 +228,23 @@ def shadow_report_path(root: Path, rel_id: str) -> Path:
     return Path(root) / "reports" / f"shadow-{rel_id}.json"
 
 
+def _shadow_revision(pointer: Pointer) -> int | None:
+    if pointer.mode == "shadow":
+        return pointer.revision
+    if pointer.mode != "canary":
+        return None
+    revision = pointer.revision
+    for entry in reversed(pointer.history):
+        if (entry.get("revision"), entry.get("active"), entry.get("candidate")) != (revision, pointer.active, pointer.candidate):
+            break
+        if entry.get("action") == entry.get("mode") == "shadow":
+            return revision
+        if entry.get("action") != "canary" or entry.get("mode") != "canary":
+            break
+        revision -= 1
+    return None
+
+
 def promote(root: Path, criteria: GateCriteria, force: bool = False, note: str = "", review: Path | None = None) -> Pointer:
     """Promote the candidate if the gate passes.
 
@@ -206,10 +256,28 @@ def promote(root: Path, criteria: GateCriteria, force: bool = False, note: str =
     pointer = read_pointer(root)
     if not pointer.candidate:
         raise ValueError("no candidate to promote")
+    if not pointer.active:
+        raise ValueError("no active release to retain for rollback")
+    revision = _shadow_revision(pointer)
+    if revision is None:
+        raise PermissionError("promotion gate failed: no shadow report for the current assignment")
     path = shadow_report_path(root, pointer.candidate)
-    report = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    try:
+        report_bytes = path.read_bytes()
+        report = json.loads(report_bytes.decode("utf-8"))
+    except FileNotFoundError as exc:
+        raise PermissionError("promotion gate failed: no shadow report for the candidate") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PermissionError("promotion gate failed: invalid shadow report JSON") from exc
+    if not _valid_measurements(report, complete=True):
+        raise PermissionError("promotion gate failed: invalid shadow report measurements")
+    if type(report.get("revision")) is not int or (report.get("active"), report.get("candidate"), report["revision"]) != (
+        pointer.active, pointer.candidate, revision
+    ):
+        raise PermissionError("promotion gate failed: shadow report does not match the current assignment")
     reasons = gate(report, criteria)
-    if reasons and not force:
+    # Inference errors leave no verdict pair for the disagreement review.
+    if reasons and (not force or report["errors"]):
         raise PermissionError("promotion gate failed: " + "; ".join(reasons))
     review_record = None
     if reasons:
@@ -218,13 +286,23 @@ def promote(root: Path, criteria: GateCriteria, force: bool = False, note: str =
         content = json.loads(Path(review).read_text(encoding="utf-8"))
         # Shadow keeps running while people review; the review must cover every disagreement
         # in the report as it stands now (a 2026-11-20 test promoted with 14 of 145 unreviewed).
-        disagreements = sum(int((report or {}).get(k, 0)) for k in ("ng_to_pass", "pass_to_ng", "other"))
+        disagreements = report["compared"] - report["agree"]
         reviewed = int(content.get("reviewed_disagreements", -1))
         if reviewed < disagreements:
             raise ValueError(f"review covers {reviewed if reviewed >= 0 else 'an unknown number of'} disagreements, "
                              f"the shadow report now has {disagreements}; review again before promoting")
         review_record = {"file": Path(review).name, "sha256": sha256_file(review), "content": content}
     previous = pointer.active
+    _require(root, pointer.candidate)
+    _require(root, previous)
+    try:
+        current_report = path.read_bytes()
+    except FileNotFoundError:
+        current_report = None
+    if current_report != report_bytes:
+        raise PermissionError("shadow report changed during promotion; check the current report")
+    if read_pointer(root) != pointer:
+        raise PermissionError("release pointer changed during promotion; check the current shadow report")
     pointer.active, pointer.candidate, pointer.mode, pointer.canary_percent = pointer.candidate, None, "none", 0
     return _commit(root, pointer, "promote", note, previous=previous, gate=asdict(criteria),
                    gate_failures=reasons, forced=bool(reasons), shadow_report=report, review=review_record)

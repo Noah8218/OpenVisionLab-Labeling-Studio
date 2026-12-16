@@ -30,6 +30,7 @@ namespace MvcVisionSystem
         private object[] statusValues = Array.Empty<object>();
         private int selectedSettingsTabIndex;
         private TrainingHistoryItem selectedRun;
+        private HashSet<string> runtimeBlockedSelection = new(StringComparer.Ordinal);
         private readonly RelayCommand startCommand, stopCommand, cancelCommand, repeatCommand, retrySaveCommand, keepFileCommand;
 
         public TrainingWorkspaceViewModel()
@@ -181,10 +182,15 @@ namespace MvcVisionSystem
             get => selectedSettingsTabIndex;
             set
             {
-                if (disposed || value < 0 || value > 2 || !SetProperty(ref selectedSettingsTabIndex, value)) return;
-                OnPropertyChanged(nameof(IsTrainingTabVisible));
-                OnPropertyChanged(nameof(IsSettingsTabVisible));
+                if (SetSettingsTabIndex(value) && value == 0 && CanEdit && context != null) refresh();
             }
+        }
+        private bool SetSettingsTabIndex(int value)
+        {
+            if (disposed || value < 0 || value > 2 || !SetProperty(ref selectedSettingsTabIndex, value, nameof(SelectedSettingsTabIndex))) return false;
+            OnPropertyChanged(nameof(IsTrainingTabVisible));
+            OnPropertyChanged(nameof(IsSettingsTabVisible));
+            return true;
         }
         public bool IsTrainingTabVisible => selectedSettingsTabIndex == 0;
         public bool IsSettingsTabVisible => selectedSettingsTabIndex != 0;
@@ -219,7 +225,14 @@ namespace MvcVisionSystem
         public string ImageSizeText { get => imageSizeText; set { if (CanEdit && SetProperty(ref imageSizeText, value ?? string.Empty)) RefreshPresentation(); } }
         public string BatchSizeText { get => batchSizeText; set { if (CanEdit && SetProperty(ref batchSizeText, value ?? string.Empty)) RefreshPresentation(); } }
         private IReadOnlyList<TrainingDatasetImageSelection> EligibleImages => context?.Images.Where(image => image.IsEligible(onlyReviewed)).ToArray() ?? Array.Empty<TrainingDatasetImageSelection>();
-        private bool IsPatchCoreSelection => Models.Any(model => model.IsSelected) && Models.Where(model => model.IsSelected).All(model => model.ModelEngine == PythonModelSettings.EnginePatchCore);
+        private bool IsPatchCoreSelection
+        {
+            get
+            {
+                TrainingModelChoice[] selected = Models.Where(model => model.IsSelected || runtimeBlockedSelection.Contains(model.ModelId)).ToArray();
+                return selected.Length > 0 && selected.All(model => model.ModelEngine == PythonModelSettings.EnginePatchCore);
+            }
+        }
         private bool HasUsableInput => IsPatchCoreSelection
             ? EligibleImages.Count(image => image.Split == "train" && image.AnomalyReviewState == AnomalyImageReviewState.Normal) >= 2
             : EligibleImages.Any(image => image.Split == "train") && EligibleImages.Any(image => image.Split == "valid");
@@ -244,18 +257,26 @@ namespace MvcVisionSystem
         {
             if (disposed) return;
             bool changedRecipe = context?.RecipeIdentity != value?.RecipeIdentity;
+            bool sameSelectionContext = !changedRecipe && context != null && value != null && context.Purpose == value.Purpose;
+            bool runtimeBlocked = sameSelectionContext && value.Models.Count > 0 && value.Models.All(model => model.IsRuntimeUnavailable);
             string selectedId = selectedRun?.History.TrainingRunId;
-            var picked = Models.Where(model => model.IsSelected).Select(model => model.ModelId).ToHashSet(StringComparer.Ordinal);
+            var picked = new HashSet<string>(StringComparer.Ordinal);
+            if (sameSelectionContext)
+            {
+                picked.UnionWith(runtimeBlockedSelection);
+                picked.UnionWith(Models.Where(model => model.IsSelected).Select(model => model.ModelId));
+            }
+            runtimeBlockedSelection = runtimeBlocked ? picked : new HashSet<string>(StringComparer.Ordinal);
             context = value;
             Models.Clear(); History.Clear();
             if (context != null)
             {
-                foreach (TrainingModelChoice item in context.Models) { item.IsSelected = item.IsAvailable && !changedRecipe && picked.Contains(item.ModelId); Models.Add(item); }
+                foreach (TrainingModelChoice item in context.Models) { item.IsSelected = item.IsAvailable && picked.Contains(item.ModelId); Models.Add(item); }
                 foreach (TrainingHistoryItem item in context.History) History.Add(item);
             }
             if (changedRecipe)
             {
-                SelectedSettingsTabIndex = 0;
+                SetSettingsTabIndex(0);
                 selectedRun = null; showLive = IsBusy; status = string.Empty; statusKey = string.Empty;
                 TrainingRunParameters saved = History.FirstOrDefault(item => item.Parameters != null)?.Parameters;
                 onlyReviewed = saved?.OnlyReviewed ?? false;
@@ -349,18 +370,18 @@ namespace MvcVisionSystem
             Warnings.Clear();
             if (context != null)
             {
+                if (!HasUsableInput) Warnings.Add(T(IsPatchCoreSelection ? "NeedsNormalTrain" : "NeedsTrainValid"));
+                if (!Models.Any(model => model.IsAvailable)) Warnings.Add(T("NeedsRuntime"));
                 int testCount = EligibleImages.Count(image => image.Split == "test");
                 if (testCount < 3) Warnings.Add(F("SmallTest", testCount));
-                int rejected = context.Images.Count(image => image.HasSavedGroundTruth && image.QualityReviewState == YoloImageQualityReviewState.NeedsFix);
-                if (rejected > 0) Warnings.Add(F("RejectedWarning", rejected));
-                if (!HasUsableInput) Warnings.Add(T(IsPatchCoreSelection ? "NeedsNormalTrain" : "NeedsTrainValid"));
-                if (IsPatchCoreSelection && !EligibleImages.Any(image => image.Split == "valid" && image.AnomalyReviewState == AnomalyImageReviewState.Normal)) Warnings.Add(T("CalibrationFallback"));
-                if (!Models.Any(model => model.IsAvailable)) Warnings.Add(T("NeedsRuntime"));
                 if (context.Purpose != LabelingDatasetPurpose.AnomalyDetection)
                 {
                     IReadOnlyDictionary<string, int> counts = onlyReviewed ? context.ReviewedClassCounts : context.ClassCounts;
                     foreach (string name in context.ClassNames.Where(name => counts.GetValueOrDefault(name) < 10)) Warnings.Add(F("SmallClass", name, counts.GetValueOrDefault(name)));
                 }
+                int rejected = context.Images.Count(image => image.HasSavedGroundTruth && image.QualityReviewState == YoloImageQualityReviewState.NeedsFix);
+                if (rejected > 0) Warnings.Add(F("RejectedWarning", rejected));
+                if (IsPatchCoreSelection && !EligibleImages.Any(image => image.Split == "valid" && image.AnomalyReviewState == AnomalyImageReviewState.Normal)) Warnings.Add(T("CalibrationFallback"));
             }
             foreach (string property in new[]
             {
@@ -439,6 +460,7 @@ namespace MvcVisionSystem
         private string NoteKey { get; }
         private string UnavailableKey { get; }
         public bool IsAvailable { get; }
+        internal bool IsRuntimeUnavailable => !IsAvailable && UnavailableKey == "RuntimeUnavailable";
         public bool IsSelected { get => isSelected; internal set { if (SetProperty(ref isSelected, value)) OnPropertyChanged(nameof(SelectionGlyph)); } }
         public string SelectionGlyph => IsSelected ? "✓" : string.Empty;
         public string Note => TrainingWorkspaceViewModel.T(NoteKey);

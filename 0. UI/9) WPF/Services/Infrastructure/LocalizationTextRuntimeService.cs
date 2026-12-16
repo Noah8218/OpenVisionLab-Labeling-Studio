@@ -877,9 +877,16 @@ namespace MvcVisionSystem
         private static bool ShouldLocalizeBinding(DependencyObject element, Binding binding)
         {
             string path = binding?.Path?.Path ?? string.Empty;
-            // These bindings already refresh through the localization owner. Replacing a
-            // style-trigger binding with a local binding would freeze its current state.
-            if (path.Contains("LanguageViewModel[", StringComparison.Ordinal))
+            // These bindings already refresh through their localization owners.
+            if (path.Contains("LanguageViewModel[", StringComparison.Ordinal)
+                || path == $"{nameof(WpfLabelingShellViewModels.ShellViewModel)}.{nameof(WpfLabelingShellViewModel.CurrentDatasetPurposeText)}")
+            {
+                return false;
+            }
+
+            // Source folder names and paths are user data.
+            if (path == $"{nameof(WpfLabelingShellViewModels.DatasetWorkspaceViewModel)}.{nameof(DatasetWorkspaceViewModel.SourceRootDisplayText)}"
+                || path == $"{nameof(WpfLabelingShellViewModels.DatasetWorkspaceViewModel)}.{nameof(DatasetWorkspaceViewModel.SourceRoot)}")
             {
                 return false;
             }

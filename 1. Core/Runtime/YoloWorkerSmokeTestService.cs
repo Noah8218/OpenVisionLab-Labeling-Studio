@@ -196,7 +196,7 @@ namespace MvcVisionSystem._1._Core
             .ToList();
         }
 
-        private static List<string> ValidateInputs(
+        internal static List<string> ValidateInputs(
             PythonModelSettings settings,
             string pythonExecutablePath,
             string clientScriptPath,
@@ -207,6 +207,9 @@ namespace MvcVisionSystem._1._Core
             var errors = new List<string>();
             PythonModelValidationResult validation = PythonModelSettingsValidator.Validate(settings, requireWeights: true);
             errors.AddRange(validation.Errors);
+            PythonModelRuntimeLockPreflightResult review = PythonModelRuntimeLockManifestService.ValidateIfConfigured(
+                settings, RuntimeLockOperation.Smoke, () => imagePath);
+            errors.AddRange(review.Errors);
 
             if (PythonModelSettingsValidator.LooksLikePath(pythonExecutablePath) && !File.Exists(pythonExecutablePath))
             {

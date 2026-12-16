@@ -130,8 +130,9 @@ namespace MvcVisionSystem._1._Core
                         return Failed(toolResult.Message, stopwatch.Elapsed);
                     }
 
+                    var matchingResults = tool.results;
                     List<YoloWorkerSmokeCandidate> candidates = ConvertResults(
-                        tool.results,
+                        matchingResults,
                         excludedSourceRegion ?? Rectangle.Empty,
                         sourceBounds,
                         className,
@@ -145,7 +146,8 @@ namespace MvcVisionSystem._1._Core
                             ? "template matching completed with no candidate"
                             : $"template matching completed. candidates={candidates.Count}",
                         Elapsed = stopwatch.Elapsed,
-                        Candidates = candidates
+                        Candidates = candidates,
+                        CandidateLimitReached = (matchingResults?.Count() ?? 0) >= options.CandidateLimit
                     };
                 }
             }
@@ -189,7 +191,7 @@ namespace MvcVisionSystem._1._Core
                 MATCH_MODE = options.MatchMode,
                 SCORE_MIN = Math.Clamp(options.MinimumScore, 0D, 1D),
                 MAGNIFIATION = Math.Max(0.1D, options.Magnification),
-                NUM_MATCH = Math.Clamp(options.MaximumCandidates, 1, 200),
+                NUM_MATCH = options.CandidateLimit,
                 USE_CANNY = options.UseCanny,
                 CANNY_LOW = Math.Max(0, options.CannyLow),
                 CANNY_HIGH = Math.Max(options.CannyLow + 1, options.CannyHigh),

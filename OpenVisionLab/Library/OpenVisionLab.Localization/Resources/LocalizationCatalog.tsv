@@ -1,8 +1,8 @@
 Key	Korean	English
 WpfDatasetSelection.Title	레시피 열기	Open recipe
-WpfRecipeStart.Title	레시피	Recipes
+WpfRecipeStart.Title	Recipe	Recipes
 WpfRecipeStart.Summary	검사 대상(제품·공정)마다 이미지, 클래스, 라벨, 학습 모델을 한 묶음으로 관리합니다.	Manage images, classes, labels, and trained models together for each product or process.
-WpfRecipeStart.Header.Identity	레시피	Recipe
+WpfRecipeStart.Header.Identity	Recipe	Recipe
 WpfRecipeStart.Header.Purpose	작업	Task
 WpfRecipeStart.Header.Data	작업 진행	Work progress
 WpfRecipeStart.Header.Modified	수정	Modified
@@ -87,18 +87,18 @@ WpfDatasetSetup.Summary	작업에 필요한 기본 설정을 한곳에서 준비
 WpfDatasetSetup.Section.RecipeName	레시피 이름	Recipe name
 WpfDatasetSetup.Section.Purpose	작업 종류	Task type
 WpfDatasetSetup.Section.ImageStorage	이미지와 레시피 폴더	Images and recipe folder
-WpfDatasetSetup.Section.Classes	클래스	Classes
+WpfDatasetSetup.Section.Classes	Class	Classes
 WpfDatasetSetup.Field.ImageFolder	원본 이미지 폴더	Source image folder
 WpfDatasetSetup.Field.OutputRoot	레시피 폴더	Recipe folder
 WpfDatasetSetup.RecipeName.Placeholder	예: 커넥터 핀 검사	e.g. Connector pin inspection
 WpfDatasetSetup.ProductCode.Placeholder	예: CN-204	e.g. CN-204
 WpfDatasetSetup.ImageRoot.Placeholder	나중에 연결해도 됩니다	Can be connected later
 WpfDatasetSetup.CreateSummary.Title	만들어질 작업	What you'll create
-WpfDatasetSetup.CreateSummary.Recipe	레시피	Recipe
+WpfDatasetSetup.CreateSummary.Recipe	Recipe	Recipe
 WpfDatasetSetup.CreateSummary.Purpose	작업 종류	Task type
 WpfDatasetSetup.CreateSummary.Image	이미지	Images
 WpfDatasetSetup.CreateSummary.ImageLater	나중에 연결	Connect later
-WpfDatasetSetup.CreateSummary.Classes	클래스	Classes
+WpfDatasetSetup.CreateSummary.Classes	Class	Classes
 WpfDatasetSetup.CreateSummary.Note	모델 없이도 라벨링을 시작할 수 있습니다.	You can start labeling without a model.
 WpfDatasetSetup.CreateSummary.Explain	‘만들고 열기’를 누르면 설정을 저장하고 데이터셋 화면으로 이동합니다.	Create and open saves the settings and opens the Dataset stage.
 WpfDatasetSetup.CreateSummary.NameEmpty	이름 입력 전	Enter a name
@@ -111,6 +111,7 @@ WpfDatasetSetup.Status.Initial	생성 후에도 이미지 연결과 클래스 �
 WpfDatasetSetup.Error.RecipeNameRequired	레시피 이름을 입력하세요.	Enter a recipe name.
 WpfDatasetSetup.Error.RecipeNameTooLong	레시피 이름은 100자까지 입력할 수 있습니다.	Recipe names can contain up to 100 characters.
 WpfDatasetSetup.Error.InvalidRecipeName	레시피 이름에 사용할 수 없는 문자가 있습니다.	The recipe name contains unsupported characters.
+WpfDatasetSetup.Error.DuplicateRecipeName	이미 사용 중인 레시피 이름입니다. 다른 이름을 입력하세요.	A recipe with this name already exists. Enter a different name.
 WpfDatasetSetup.Error.StorageRequired	레시피 폴더를 입력하세요.	Enter a recipe folder.
 WpfDatasetSetup.Error.ClassRequired	클래스를 하나 이상 입력하세요.	Enter at least one class.
 WpfDatasetSetup.Error.ImageRootMissing	원본 이미지 폴더를 찾을 수 없습니다.	The source image folder was not found.
@@ -128,11 +129,11 @@ WpfDatasetSetup.IsolationHelp	같은 원본 이미지 폴더를 사용해도 레
 WpfDatasetSetup.Preview	작업: {0} / 시작 데이터: {1} / 레시피: {2} / 레시피 폴더: {3} / 클래스: {4} / 모델: {5}	Task: {0} / Starting data: {1} / Recipe: {2} / Recipe folder: {3} / Classes: {4} / Model: {5}
 WpfDatasetSetup.ModelSetupIntro	원본 이미지 폴더와 모델 파일을 선택하세요. 모델 파일은 선택 사항입니다.	Choose a source image folder and an optional model file.
 WpfDatasetSetup.JumpToClasses	클래스 입력으로 이동	Go to class input
-WpfDatasetSetup.Mode.ObjectDetection	객체 탐지	Object detection
+WpfDatasetSetup.Mode.ObjectDetection	Object Detection	Object detection
 WpfDatasetSetup.Mode.ObjectDetection.Tooltip	박스로 위치 표시	Mark a location with a box
-WpfDatasetSetup.Mode.Segmentation	세그멘테이션	Segmentation
+WpfDatasetSetup.Mode.Segmentation	Segmentation	Segmentation
 WpfDatasetSetup.Mode.Segmentation.Tooltip	폴리곤·마스크로 영역 표시	Mark outlines and pixel regions
-WpfDatasetSetup.Mode.AnomalyDetection	이상 탐지	Anomaly detection
+WpfDatasetSetup.Mode.AnomalyDetection	Anomaly Detection	Anomaly detection
 WpfDatasetSetup.Mode.AnomalyDetection.Tooltip	이미지 전체 정상/이상 판정	Classify the whole image as normal or anomalous
 이미지 전체 정상/이상 판정	이미지 전체 정상/이상 판정	Whole-image normal/abnormal decision
 빈 프로젝트	빈 프로젝트	Empty project
@@ -239,8 +240,8 @@ WpfModelBenchmark.Tab.Summary	요약	Summary
 WpfModelBenchmark.Tab.Metrics	지표	Metrics
 WpfModelBenchmark.Tab.ClassErrors	클래스/오류	Classes / errors
 WpfModelBenchmark.Tab.RunConditions	실행 조건	Run conditions
-WpfModelBenchmark.Tab.Threshold	임계값	Thresholds
-WpfModelBenchmark.Header.Runtime	실행 환경	Runtime
+WpfModelBenchmark.Tab.Threshold	Threshold	Thresholds
+WpfModelBenchmark.Header.Runtime	Runtime	Runtime
 WpfModelBenchmark.Header.BaselineDelta	기준 대비	Baseline delta
 WpfModelBenchmark.Header.ErrorType	오류 유형	Error type
 WpfModelBenchmark.Header.EvaluationData	평가 데이터	Evaluation data
@@ -248,15 +249,15 @@ WpfModelBenchmark.Header.PredictionCount	추론 결과 수	Prediction count
 WpfModelBenchmark.Legend.GroundTruthBox	정답 영역	Ground-truth box
 WpfModelBenchmark.Legend.PredictionBox	추론 결과 영역	Prediction box
 WpfModelBenchmark.Header.UiGroundTruth	UI 임계값 정답 대조	Ground-truth comparison at UI threshold
-WpfModelBenchmark.Header.Confidence	신뢰도	Confidence
+WpfModelBenchmark.Header.Confidence	Confidence	Confidence
 WpfModelBenchmark.Header.BestIou	최대 IoU	Best IoU
 WpfModelBenchmark.Header.TaktProtocol	시간 측정 조건	Timing conditions
 WpfModelBenchmark.Header.Report	보고서	Report
 WpfModelBenchmark.Header.Evidence	평가 정보	Evaluation details
 WpfModelBenchmark.Task.All	전체	All
-WpfModelBenchmark.Task.Detection	객체 탐지	Object detection
-WpfModelBenchmark.Task.Segmentation	세그멘테이션	Segmentation
-WpfModelBenchmark.Task.Anomaly	이상 탐지	Anomaly detection
+WpfModelBenchmark.Task.Detection	Object Detection	Object detection
+WpfModelBenchmark.Task.Segmentation	Segmentation	Segmentation
+WpfModelBenchmark.Task.Anomaly	Anomaly Detection	Anomaly detection
 WpfModelBenchmark.Task.Classification	분류	Classification
 WpfModelBenchmark.Task.Other	기타	Other
 WpfModelBenchmark.Decision.Adopt	검사 모델 지정 판단 자료	Data for setting the inspection model
@@ -264,7 +265,7 @@ WpfModelBenchmark.Decision.Promote	검사 모델로 지정 권장	Recommended as
 WpfModelBenchmark.Decision.Hold	보류	Hold
 WpfModelBenchmark.Decision.Review	확인 필요	Check needed
 WpfModelBenchmark.Decision.Benchmark	성능 분석	Performance analysis
-WpfModelBenchmark.Source.Comparison	모델 비교	Model comparison
+WpfModelBenchmark.Source.Comparison	Model Comparison	Model comparison
 WpfModelBenchmark.Source.Anomaly	이상탐지 평가	Anomaly evaluation
 WpfModelBenchmark.Run.Evidence	{0} · {1}장	{0} · {1} images
 WpfModelBenchmark.Run.Baseline	기준	Baseline
@@ -415,9 +416,9 @@ WpfLearningWorkflow.TrainingChecklist.State.Ready	학습 가능	ready for traini
 WpfLearningWorkflow.TrainingChecklist.State.Warning	주의 후 학습 가능	ready after reviewing warnings
 WpfLearningWorkflow.TrainingChecklist.Label.Segments	세그 라벨 {0}	segment labels {0}
 WpfLearningWorkflow.TrainingChecklist.Label.Masks	마스크 {0}파일	masks {0} files
-WpfLearningWorkflow.TrainingChecklist.Purpose.ObjectDetection	객체 탐지	object detection
-WpfLearningWorkflow.TrainingChecklist.Purpose.Segmentation	세그멘테이션	segmentation
-WpfLearningWorkflow.TrainingChecklist.Purpose.Anomaly	이상 탐지	anomaly detection
+WpfLearningWorkflow.TrainingChecklist.Purpose.ObjectDetection	Object Detection	object detection
+WpfLearningWorkflow.TrainingChecklist.Purpose.Segmentation	Segmentation	segmentation
+WpfLearningWorkflow.TrainingChecklist.Purpose.Anomaly	Anomaly Detection	anomaly detection
 WpfLearningWorkflow.TrainingChecklist.Status.ObjectDetection	데이터셋: 객체 탐지 {0} / 이미지 {1} / 박스 라벨 {2} / 세그멘테이션 라벨 {3} 제외	Dataset: object detection {0} / images {1} / box labels {2} / segmentation labels {3} excluded
 WpfLearningWorkflow.TrainingChecklist.Status.Segmentation	데이터셋: 세그멘테이션 {0} / 이미지 {1} / {2} / 박스 라벨 {3} 보조	Dataset: segmentation {0} / images {1} / {2} / box labels {3} secondary
 WpfLearningWorkflow.TrainingChecklist.Status.Anomaly	데이터셋: 이상 탐지 {0} / 이미지 {1} / 정상 {2} / 이상 {3} / 미판정 {4}	Dataset: anomaly detection {0} / images {1} / normal {2} / abnormal {3} / undecided {4}
@@ -580,7 +581,7 @@ WpfLearningWorkflow.DatasetDashboard.Metric.Progress.Title	진행	Progress
 WpfLearningWorkflow.DatasetDashboard.Metric.Progress.Detail	저장된 라벨 파일 {0}개 · 진행률 {1}%	{0} saved label files · {1}% complete
 WpfLearningWorkflow.DatasetDashboard.Metric.Split.Title	분할	Split
 WpfLearningWorkflow.DatasetDashboard.Metric.Split.Detail	학습 / 검증 / 테스트	Train / validation / test
-WpfLearningWorkflow.DatasetDashboard.Metric.Initial.Labels.Title	라벨	Labels
+WpfLearningWorkflow.DatasetDashboard.Metric.Initial.Labels.Title	Label	Labels
 WpfLearningWorkflow.DatasetDashboard.Metric.Replacement.Title	검사 모델 지정	Set inspection model
 WpfLearningWorkflow.DatasetDashboard.Metric.Replacement.Value.Available	가능	Available
 WpfLearningWorkflow.DatasetDashboard.Metric.Replacement.Value.Caution	주의	Caution
@@ -592,9 +593,9 @@ WpfLearningWorkflow.DatasetDashboard.Metric.Replacement.Detail.NoLabels	테스�
 WpfLearningWorkflow.DatasetDashboard.Metric.Replacement.Detail.NoTest	테스트 0장: 학습·검증만 있음	No test images: training and validation only
 WpfLearningWorkflow.DatasetDashboard.Metric.Primary.Anomaly.Title	판정	Judgement
 WpfLearningWorkflow.DatasetDashboard.Metric.Primary.Anomaly.Detail	정상 {0}장, 이상 {1}장	Normal {0}, abnormal {1}
-WpfLearningWorkflow.DatasetDashboard.Metric.Primary.Detection.Title	박스	Boxes
+WpfLearningWorkflow.DatasetDashboard.Metric.Primary.Detection.Title	Box	Boxes
 WpfLearningWorkflow.DatasetDashboard.Metric.Primary.Detection.Detail	박스 {0}개, 라벨 파일 {1}개	Boxes {0}, label files {1}
-WpfLearningWorkflow.DatasetDashboard.Metric.Primary.Segmentation.Title	세그멘테이션	Segmentation
+WpfLearningWorkflow.DatasetDashboard.Metric.Primary.Segmentation.Title	Segmentation	Segmentation
 WpfLearningWorkflow.DatasetDashboard.Metric.Primary.Segmentation.Detail	객체 {0}개, 마스크 {1}개	Objects {0}, masks {1}
 WpfLearningWorkflow.DatasetDashboard.Metric.Artifacts.Anomaly.Title	판정 이미지	Decision images
 WpfLearningWorkflow.DatasetDashboard.Metric.Artifacts.Anomaly.Detail	학습 {0}장, 검증 {1}장, 테스트 {2}장	Train {0}, validation {1}, test {2}
@@ -602,7 +603,7 @@ WpfLearningWorkflow.DatasetDashboard.Metric.Artifacts.Detection.Title	라벨 파
 WpfLearningWorkflow.DatasetDashboard.Metric.Artifacts.Detection.Detail	학습 {0}개, 검증 {1}개, 테스트 {2}개	Train {0}, validation {1}, test {2}
 WpfLearningWorkflow.DatasetDashboard.Metric.Artifacts.Segmentation.Title	세그멘테이션 점검	Segmentation check
 WpfLearningWorkflow.DatasetDashboard.Metric.Artifacts.Segmentation.Detail	세그멘테이션 라벨 파일 {0}개, 마스크 {1}개 / 클릭하면 기존 마스크 보정 상세 보고서를 저장합니다.	Segmentation label files {0}, masks {1} / click to save the existing-mask correction details report
-WpfLearningWorkflow.DatasetDashboard.Metric.Class.Title	클래스	Classes
+WpfLearningWorkflow.DatasetDashboard.Metric.Class.Title	Class	Classes
 WpfLearningWorkflow.DatasetDashboard.Metric.Class.Detail	모델이 배울 이름	Names the model learns
 WpfLearningWorkflow.DatasetDashboard.Metric.Duplicate.Title	중복	Duplicates
 WpfLearningWorkflow.DatasetDashboard.Metric.Duplicate.Detail.NoExample	분할 중복	Split overlap
@@ -628,7 +629,7 @@ WpfLearningWorkflow.DatasetDashboard.Metric.State.SeparateNeeded	분리 필요	S
 WpfLearningWorkflow.DatasetDashboard.Metric.State.None	없음	None
 WpfLearningWorkflow.DatasetDashboard.Metric.State.CleanupNeeded	정리 필요	Cleanup needed
 WpfLearningWorkflow.DatasetDashboard.Metric.State.ReviewNeeded	판정 필요	Judgement needed
-WpfLearningWorkflow.DatasetDashboard.Metric.State.Classified	판정 완료	Judged
+WpfLearningWorkflow.DatasetDashboard.Metric.State.Classified	Judged	Judged
 WpfLearningWorkflow.DatasetDashboard.Metric.State.NormalComplete	정상 완료	Normal complete
 전체	전체	All
 모델, 런타임, 보고서 검색	모델, 실행 환경, 보고서 검색	Search models, runtimes, and reports
@@ -751,13 +752,41 @@ WpfObjectReview.Class.NewRegionTitle	새 영역 클래스	Class for new region
 WpfObjectReview.History.Title	최근 실행 취소 이력	Recent undo history
 WpfObjectReview.History.Guide	최근 작업 표시 · 캔버스에서 Ctrl+Z 실행 취소 · Ctrl+Y 다시 실행	Recent edits · In canvas: Ctrl+Z undo · Ctrl+Y redo
 WpfObjectReview.History.Empty	실행 취소할 작업이 없습니다.	There are no edits to undo.
-WpfCanvas.SmartMask.Candidate.Title	스마트 마스크	Smart Mask
+WpfCanvas.SmartMask.Candidate.Title	Smart Mask	Smart Mask
 WpfCanvas.SmartMask.Candidate.Include	채우기	Include
 WpfCanvas.SmartMask.Candidate.Exclude	지우기	Exclude
 WpfCanvas.SmartMask.Candidate.Instruction	클릭: 포함할 지점 · Alt+클릭: 제외할 지점. 점을 추가할 때마다 후보 경계를 다시 계산합니다.	Click to include a point · Alt+click to exclude a point. Each added point recalculates the suggested boundary.
 WpfCanvas.SmartMask.Candidate.ApplyFill	채우기 적용  Enter	Apply fill  Enter
 WpfCanvas.SmartMask.Candidate.ApplyErase	지우기 적용  Enter	Apply erase  Enter
 WpfCanvas.SmartMask.Candidate.Reset	초기화  Esc	Reset  Esc
+WpfCanvas.SmartMask.Candidate.ConfirmLabel	라벨 확정  Enter	Confirm label  Enter
+WpfCanvas.SmartMask.Candidate.ReplaceLabel	라벨 교체  Enter	Replace label  Enter
+WpfCanvas.SmartMask.Candidate.AddToLabel	영역 추가  Enter	Add region  Enter
+WpfCanvas.SmartMask.Candidate.SubtractFromLabel	영역 빼기  Enter	Subtract  Enter
+WpfCanvas.SmartMask.Candidate.PointsCleared	보정점 초기화 완료	Points cleared
+WpfCanvas.SmartMask.Candidate.ResetPoints	보정점 초기화	Reset points
+WpfCanvas.SmartMask.Candidate.CancelDraft	초안 취소  Esc	Cancel draft  Esc
+WpfCanvas.SmartMask.Candidate.CancelGeneration	생성 취소  Esc	Cancel run  Esc
+WpfCanvas.SmartMask.Candidate.Confidence	신뢰도 {0}	Confidence {0}
+WpfCanvas.SmartMask.Candidate.Calculating	계산 중...	Calculating...
+WpfCanvas.SmartMask.Scope.Next	다음 점	Next point
+WpfCanvas.SmartMask.RedrawEdge.Action	경계 다시 그리기	Redraw edge
+WpfCanvas.SmartMask.RedrawEdge.Hint	같은 경계의 두 점 사이를 3점 이상으로 다시 그리고 Enter를 누르세요. 가까운 쪽 기존 구간이 바뀝니다.	Draw a line with at least three points. Start and finish on the same edge and press Enter to replace the shorter section.
+WpfCanvas.SmartMask.RedrawEdge.Points	경계선 {0}점	Edge points · {0}
+WpfCanvas.SmartMask.RedrawEdge.MorePoints	경계선 최소 3점	Add at least three points.
+WpfCanvas.SmartMask.RedrawEdge.Invalid	경계 수정 불가 · 양 끝점과 선 교차 확인	Cannot redraw edge · Check endpoints and line crossings
+WpfCanvas.SmartMask.RedrawEdge.Applied	후보 경계 수정	Candidate edge updated.
+WpfCanvas.SmartMask.Scope.Full	전체	Full
+WpfCanvas.SmartMask.Scope.Local	부분	Local
+WpfCanvas.SmartMask.Scope.FullHint	다음 점으로 마스크 전체를 다시 보정합니다.	Recalculate the full mask with the next point.
+WpfCanvas.SmartMask.Scope.LocalHint	다음 점과 연결된 영역만 더하거나 뺍니다. 직접 수정한 픽셀은 유지됩니다.	Add or remove only the region connected to the next point. Manual edits stay in place.
+WpfCanvas.SmartMask.History.Standard	기본 보정	Standard
+WpfCanvas.SmartMask.History.Alternative	직전 마스크 반영	With prior mask
+WpfCanvas.SmartMask.History.Previous	이전	Previous
+WpfCanvas.SmartMask.History.Next	다음	Next
+WpfCanvas.SmartMask.History.Added	추가 {0} px	Added {0} px
+WpfCanvas.SmartMask.History.Removed	제외 {0} px	Removed {0} px
+WpfCanvas.SmartMask.History.KeptPrevious	결과 없음 · 이전 후보 유지	No result · Previous mask retained
 WpfObjectReview.Edit.Title	선택 라벨 수정	Edit selected label
 WpfObjectReview.Edit.Multiple	여러 객체에 적용	Apply to selected objects
 WpfObjectReview.Session.None	세션 상태 없음 · 저장/내보내기 미포함	No session state · Excluded from save/export
@@ -775,7 +804,7 @@ WpfDatasetHome.EmptyFolder.Detail	이미지를 추가한 뒤 새로 고치거나
 WpfDatasetHome.MissingFolder.Title	원본 이미지 폴더를 찾을 수 없습니다	Source image folder not found
 WpfDatasetHome.MissingFolder.Detail	저장된 경로와 드라이브 연결을 확인하거나 원본 이미지 폴더를 다시 연결하세요.	Check the saved path and drive connection, or reconnect the source image folder.
 WpfDatasetHome.Filtered.Title	검색 조건을 확인하세요	Check the search conditions
-WpfDatasetHome.Classes	클래스	Classes
+WpfDatasetHome.Classes	Class	Classes
 WpfDatasetHome.NoClasses	등록된 클래스가 없습니다.	No classes registered.
 WpfDatasetHome.ReviewClasses	확인·추가	Check / add
 WpfDatasetHome.OutputLocation	데이터셋 저장 위치	Dataset storage location
@@ -810,7 +839,7 @@ WpfDatasetHealth.Summary.Objects	객체	Objects
 WpfDatasetHealth.Summary.ReadOnly	읽기 전용 점검입니다.	Read-only check.
 WpfDatasetHealth.Summary.Unavailable	미집계	Not assessed
 WpfDatasetHealth.Summary.UnavailableDetail	분할별 클래스 수가 없는 항목은 미집계로 표시합니다.	Class counts unavailable by split are shown as not assessed.
-WpfDatasetHealth.Summary.Test	테스트	Test
+WpfDatasetHealth.Summary.Test	Test	Test
 WpfDatasetHealth.Action.Close	닫기	Close
 WpfDatasetInterchange.Summary.Title.Import	라벨 가져오기	Import labels
 WpfDatasetInterchange.Summary.Title.Export	내보내기	Export labels
@@ -831,7 +860,7 @@ WpfDatasetHealth.Label.SplitStorage	분할별 저장 상태	Saved state by split
 WpfDatasetHealth.Label.AnomalyReview	정상·이상 판정과 학습 분할	Normal/anomalous judgement and training split
 WpfDatasetHealth.Label.Images	이미지	Images
 WpfDatasetHealth.Label.PrimaryLabel	객체	Objects
-WpfDatasetHealth.Label.Classes	클래스	Classes
+WpfDatasetHealth.Label.Classes	Class	Classes
 WpfDatasetHealth.Label.Ratio	비율	Ratio
 WpfDatasetHealth.Label.Status	상태	Status
 WpfDatasetHealth.Label.Detail	세부	Details
@@ -847,7 +876,7 @@ WpfDatasetHealth.Label.VisualQaPreview	선택 이미지와 저장 라벨 오버�
 WpfDatasetHealth.Label.NoSavedImages	표시할 저장 이미지가 없습니다.	There are no saved images to display.
 WpfDatasetHealth.Label.ProblemOnly	문제만	Problems only
 WpfDatasetHealth.Label.ProblemImagesOnly	문제 이미지만 표시	Show problem images only
-WpfDatasetHealth.Label.Split	분할	Split
+WpfDatasetHealth.Label.Split	Split	Split
 WpfDatasetHealth.Filter.ClassAutomation	저장 라벨 확인 클래스 필터	Saved-label check class filter
 WpfDatasetHealth.Filter.ClassToolTip	현재 레시피의 실제 클래스 중 하나를 선택해 해당 저장 객체가 있는 이미지만 읽기 전용으로 다시 읽습니다.	Select a real class in the current Recipe to reread only images with saved objects for that class.
 WpfDatasetHealth.Filter.SplitAutomation	저장 라벨 확인 데이터 분할 필터	Saved-label check split filter
@@ -907,9 +936,9 @@ WpfDatasetHealth.Issue.TrainingImages	학습 이미지 폴더를 확인하세요
 WpfDatasetHealth.Issue.ValidationImages	검증 이미지가 부족합니다. 학습/검증 분할 설정을 확인하고 다시 점검하세요.	There are too few validation images. Check the training/validation split settings, then run the checks again.
 WpfDatasetHealth.Issue.BoxLabels	저장된 박스 라벨이 없습니다. 박스를 그리고 라벨 저장 후 다시 점검하세요.	There are no saved box labels. Draw boxes and save the labels, then run the checks again.
 WpfDatasetHealth.Issue.Additional	추가 확인 항목 {0}개가 있습니다. 상세 라벨 점검 또는 품질 보고서를 사용하세요.	There are {0} additional checks. Use detailed label checks or the quality report.
-WpfDatasetHealth.Split.Train	학습	Training
-WpfDatasetHealth.Split.Valid	검증	Validation
-WpfDatasetHealth.Split.Test	테스트	Test
+WpfDatasetHealth.Split.Train	Train	Training
+WpfDatasetHealth.Split.Valid	Val	Validation
+WpfDatasetHealth.Split.Test	Test	Test
 WpfDatasetHealth.Split.Unknown	미확인	Unknown
 WpfDatasetHealth.Split.Segments	세그먼트/마스크 {0}	Segments/masks {0}
 WpfDatasetHealth.Split.Objects	객체 {0}	Objects {0}
@@ -932,7 +961,7 @@ WpfDatasetHealth.VisualQa.AllSplits	전체	All
 WpfDatasetHealth.VisualQa.AllClasses	전체	All
 WpfDatasetHealth.VisualQa.AllSplitLabel	전체 분할	All splits
 WpfDatasetHealth.VisualQa.SplitLabel	{0} 분할	{0} split
-WpfDatasetHealth.VisualQa.ClassLabel	클래스 {0}	Class {0}
+WpfDatasetHealth.VisualQa.ClassLabel	Class {0}	Class {0}
 WpfDatasetHealth.VisualQa.ProblemsOnlySuffix	 · 문제만	 · problems only
 WpfDatasetHealth.VisualQa.LabelMissing	라벨 누락	Label missing
 WpfDatasetHealth.VisualQa.LabelError	라벨 오류	Label error
@@ -986,6 +1015,7 @@ WpfDatasetInterchange.Operation.ContractPrompt	형식을 선택하세요.	Select
 WpfDatasetInterchange.Operation.ImportContract	원본은 읽기 전용으로 유지되며 현재 데이터셋에 적용됩니다.	The source remains read-only and is applied to the current dataset.
 WpfDatasetInterchange.Operation.ExportContract	현재 데이터셋은 읽기 전용으로 유지됩니다.	The current dataset remains read-only.
 WpfDatasetInterchange.Operation.Contract	{0} · {1} · {2}	{0} · {1} · {2}
+WpfDatasetInterchange.Status.LossChanged	원본 또는 손실 목록이 달라져 내보내지 않았습니다. 사전 점검을 다시 실행하세요.	The source or loss list changed. Nothing was exported. Run preflight again.
 WpfDatasetInterchange.Status.Waiting	사전 점검 대기	Waiting for preflight
 WpfDatasetInterchange.Status.Checking	사전 점검 중	Checking
 WpfDatasetInterchange.Status.Applying	적용 중	Applying
@@ -1008,6 +1038,15 @@ WpfDatasetInterchange.Status.Applied	변환 적용 완료	Conversion applied
 WpfDatasetInterchange.Status.Ready	적용 가능	Ready to apply
 WpfDatasetInterchange.Status.ReadyWithWarnings	주의사항 확인 후 적용 가능	Ready to apply after reviewing warnings
 WpfDatasetInterchange.Status.LossConfirmationRequired	손실 확인 후 적용 가능	Confirm format-loss warnings before applying
+WpfDatasetInterchange.LossTarget.Tag	태그	Tag
+WpfDatasetInterchange.LossTarget.Group	그룹	Group
+WpfDatasetInterchange.LossTarget.Occluded	가림	Occluded
+WpfDatasetInterchange.LossTarget.Unavailable	원본 확인 불가	Source unavailable
+WpfDatasetInterchange.LossTarget.CannotOpen	객체를 열 수 없습니다. 원본 파일과 편집 상태를 확인한 뒤 다시 점검하세요.	Check the source file and any pending edits, then run the precheck again.
+WpfDatasetInterchange.LossTarget.Summary	{0} 제외 · 객체 {1}개	Omitted {0} · Objects {1}
+WpfDatasetInterchange.LossTarget.Duplicate	동일 위치 #{0}	Same bounds #{0}
+WpfDatasetInterchange.LossTarget.Label	손실 대상	Affected objects
+WpfDatasetInterchange.LossTarget.Open	객체 열기	Open object
 WpfDatasetInterchange.LossWarning.Confirm	손실 목록을 확인했으며 이 형식으로 내보내겠습니다.	I reviewed the loss list and will export in this format.
 WpfDatasetInterchange.LossWarning.Manifest	손실 목록 파일: {0}	Loss report file: {0}
 WpfDatasetInterchange.LossWarning.AffectedCount	{0} (영향 {1}건)	{0} (affected: {1})
@@ -1550,7 +1589,7 @@ Menu.View.SaveWorkspaceLayout	레이아웃 저장	Save layout
 Menu.View.LoadWorkspaceLayout	레이아웃 불러오기	Load layout
 Menu.View.DiagnoseWorkspaceLayout	레이아웃 상태 확인	Check layout state
 Menu.VisionTool.ToolTip	{0} Tool을 엽니다.	Open the {0} tool.
-Main.Layer	레이어	Layer
+Main.Layer	Layer	Layer
 Main.LayerInput	레이어 입력	Layer Input
 Main.LayerInputCompact	입력	Input
 Main.ActiveLayer	활성 레이어	Active Layer
@@ -2087,25 +2126,25 @@ WpfShell.Header.Tools.ToolTip	설정과 보조 도구를 엽니다.	Open setting
 WpfShell.Language.Name	표시 언어	Display language
 WpfShell.Language.ToolTip	메인 탐색과 기본 작업 안내 언어를 즉시 바꾸고 다음 실행에 저장합니다.	Change the main navigation and basic workflow guidance language now and save it for the next launch.
 WpfShell.Stage.Label	단계	Stages
-WpfShell.Stage.Dataset.Name	데이터셋	Dataset
-WpfShell.Stage.Dataset.Text	데이터셋	Dataset
-WpfShell.Stage.Dataset.ToolTip	데이터셋 (Alt+1)	Dataset (Alt+1)
-WpfShell.Stage.Labeling.Name	라벨링	Labeling
-WpfShell.Stage.Labeling.Text	라벨링	Labeling
-WpfShell.Stage.Labeling.ToolTip	라벨링 (Alt+2)	Labeling (Alt+2)
-WpfShell.Stage.Inference.Name	추론	Inference
-WpfShell.Stage.Inference.Text	추론	Inference
+WpfShell.Stage.Dataset.Name	Dataset	Dataset
+WpfShell.Stage.Dataset.Text	Dataset	Dataset
+WpfShell.Stage.Dataset.ToolTip	Dataset (Alt+1)	Dataset (Alt+1)
+WpfShell.Stage.Labeling.Name	Labeling	Labeling
+WpfShell.Stage.Labeling.Text	Labeling	Labeling
+WpfShell.Stage.Labeling.ToolTip	Labeling (Alt+2)	Labeling (Alt+2)
+WpfShell.Stage.Inference.Name	Inference	Inference
+WpfShell.Stage.Inference.Text	Inference	Inference
 WpfShell.Stage.Inference.ToolTip	학습된 모델의 결과를 확인합니다. 화면 이동만으로 실행하거나 라벨을 저장하지 않습니다.	Check trained model results. Navigation does not run inference or save labels.
-WpfShell.Stage.Training.Name	학습	Training
-WpfShell.Stage.Training.Text	학습	Training
-WpfShell.Stage.Training.ToolTip	학습 (Alt+3)	Training (Alt+3)
+WpfShell.Stage.Training.Name	Training	Training
+WpfShell.Stage.Training.Text	Training	Training
+WpfShell.Stage.Training.ToolTip	Training (Alt+3)	Training (Alt+3)
 WpfShell.Stage.Summary.Name	현재 작업 단계 요약	Current workflow stage summary
 WpfShell.Workflow.Dataset.Progress	1/4 데이터셋	1/4 Dataset
-WpfShell.Workflow.Dataset.Title	데이터셋	Dataset
+WpfShell.Workflow.Dataset.Title	Dataset	Dataset
 WpfShell.Workflow.Dataset.Detail	레시피를 만들거나 열고 레시피 폴더와 원본 이미지 폴더를 확인하세요.	Create or open a recipe, then check its recipe folder and source image folder.
 WpfShell.Workflow.Dataset.Next	다음: 라벨링 워크벤치에서 정답 라벨 저장	Next: Save ground-truth labels in the Labeling Workbench
 WpfShell.Workflow.Labeling.Progress	2/4 라벨링	2/4 Labeling
-WpfShell.Workflow.Labeling.Title	라벨링	Labeling
+WpfShell.Workflow.Labeling.Title	Labeling	Labeling
 WpfShell.Workflow.Labeling.Detail	저장 라벨만 보며 대상 영역을 표시하고 클래스 확인 후 라벨 저장.	Mark the target regions while viewing saved labels, confirm the class, then save.
 WpfShell.Workflow.AnomalyReview.Progress	2/4 이미지 판정	2/4 Image judgement
 WpfShell.Workflow.AnomalyReview.Detail	이미지 전체를 확인하고 정상(OK) 또는 이상(NG)으로 판정하세요.	Review the whole image and classify it as normal (OK) or abnormal (NG).
@@ -2115,15 +2154,15 @@ WpfShell.Workflow.Inference.Title	추론 결과 확인	Inference results
 WpfShell.Workflow.Inference.Detail	모델 결과를 확인하고 비교합니다. 라벨 수정은 라벨링에서 진행합니다.	Check and compare model results. Edit labels in Labeling.
 WpfShell.Workflow.Inference.Next	다음: 추론 결과와 비교 기록 확인	Next: check inference results and comparison records
 WpfShell.Workflow.Training.Progress	3/4 학습	3/4 Training
-WpfShell.Workflow.Training.Title	학습	Training
+WpfShell.Workflow.Training.Title	Training	Training
 WpfShell.Workflow.Training.Detail	데이터셋 점검·학습 진행을 확인하고 best.pt 학습 결과와 별도로 지정한 현재 검사 모델을 구분합니다.	Review dataset checks and training progress, and distinguish the best.pt training output from the separately selected current inspection model.
 WpfShell.Workflow.Training.Next	다음: 학습된 모델로 추론하고 비교	Next: Run inference and compare trained models
 WpfShell.Dataset.Current	현재 데이터셋	Current dataset
 WpfShell.Dataset.Unselected	데이터셋 미선택	No dataset selected
 WpfShell.Dataset.Purpose.Unselected	목적 미선택	No purpose selected
-WpfShell.Dataset.Purpose.ObjectDetection	객체 탐지	Object Detection
-WpfShell.Dataset.Purpose.Segmentation	세그멘테이션	Segmentation
-WpfShell.Dataset.Purpose.AnomalyDetection	이상 탐지	Anomaly Detection
+WpfShell.Dataset.Purpose.ObjectDetection	Object Detection	Object Detection
+WpfShell.Dataset.Purpose.Segmentation	Segmentation	Segmentation
+WpfShell.Dataset.Purpose.AnomalyDetection	Anomaly Detection	Anomaly Detection
 WpfShell.Dataset.Storage.Name	레시피 폴더	Recipe folder
 WpfShell.Dataset.Storage.Text	레시피 폴더	Recipe folder
 WpfShell.Dataset.Storage.Empty	레시피를 열거나 새로 만드세요	Open or create a recipe
@@ -2139,7 +2178,7 @@ WpfShell.Dataset.Source.ClassesMissing	클래스: 레시피 확인 필요	Classe
 WpfShell.Dataset.Source.LabelsMissing	라벨: 레시피 폴더 미설정	Labels: recipe folder not set
 WpfShell.Dataset.Source.LabelsReady	라벨: 레시피 폴더 기준	Labels: from the recipe folder
 WpfShell.Dataset.Change.Name	데이터셋 선택	Select dataset
-WpfShell.Dataset.Change.Text	데이터셋	Dataset
+WpfShell.Dataset.Change.Text	Dataset	Dataset
 WpfShell.Dataset.Change.ToolTip	이미 만들어진 데이터셋을 선택해 엽니다.	Select and open an existing dataset.
 WpfShell.Dataset.OpenStorage.Name	레시피 폴더 열기	Open recipe folder
 WpfShell.Dataset.OpenStorage.Text	레시피 폴더	Recipe folder
@@ -2162,16 +2201,16 @@ WpfShell.Splitter.ImageQueue.ToolTip	드래그하여 캔버스와 이미지 목�
 WpfShell.Right.WorkPanel	작업 패널	Work panel
 WpfShell.Right.StageTabs	현재 단계 작업 탭	Current stage tabs
 WpfShell.Right.Dataset.Name	데이터셋 홈 보기	Show dataset home
-WpfShell.Right.Dataset.Text	데이터셋	Dataset
+WpfShell.Right.Dataset.Text	Dataset	Dataset
 WpfShell.Right.Dataset.ToolTip	데이터셋 준비, 이미지, 작업 순서를 보여줍니다.	Show dataset setup, images, and workflow order.
 WpfShell.Right.Labels.Name	저장 라벨 보기	Show saved labels
-WpfShell.Right.Labels.Text	라벨	Labels
+WpfShell.Right.Labels.Text	Label	Labels
 WpfShell.Right.Labels.ToolTip	저장된 라벨을 보고 수정합니다.	View and edit saved labels.
 WpfShell.Right.Task.Name	현재 작업 보기	Show current task
 WpfShell.Right.Task.Text	작업	Task
 WpfShell.Right.Task.ToolTip	현재 이미지에서 다음으로 할 라벨링 작업을 보여줍니다.	Show the next labeling task for the current image.
 WpfShell.Right.Classes.Name	클래스 관리 보기	Show class management
-WpfShell.Right.Classes.Text	클래스	Classes
+WpfShell.Right.Classes.Text	Class	Classes
 WpfShell.Right.Classes.ToolTip	라벨 클래스를 추가하거나 수정합니다.	Add or edit label classes.
 WpfShell.Right.AiCandidates.Name	AI 후보 보기	Show AI suggestions
 WpfShell.Right.AiCandidates.Text	AI 후보	AI suggestions
@@ -2189,6 +2228,7 @@ WpfInference.Model.Apply	검사 모델로 지정	Set as inspection model
 WpfInference.Model.Apply.ToolTip	선택한 모델을 레시피의 검사 모델로 지정하고 모델 설정을 저장합니다.	Set the selected model as the recipe's inspection model and save model settings.
 WpfInference.Model.ApplyBeforeRun	이 학습 모델은 실행할 수 없습니다. 객체 탐지용 모델 파일을 선택하세요.	This trained model cannot run. Select an object detection model file.
 WpfInference.Model.TrialUnavailable	이 학습 모델은 실행할 수 없습니다. 객체 탐지용 모델 파일을 선택하세요.	This trained model cannot run. Select an object detection model file.
+WpfInference.Model.TrialRuntimeMismatch	현재 실행 환경과 같은 모델을 선택하세요.	Select a model for the current runtime.
 WpfInference.Target.Current	현재 이미지	Current image
 WpfInference.Target.Visible	표시 목록	Visible list
 WpfInference.Workspace.Model	모델	Model
@@ -2202,6 +2242,8 @@ WpfInference.Workspace.Summary	실행 완료 {0}/{1}장 · 결과 0개 {2}장 ·
 WpfInference.Transfer.Action	AI 후보로 라벨링에 보내기	Send to Labeling as AI suggestions
 WpfInference.Transfer.Detail	추론 결과 → 라벨링에서 확정·저장 → 정답 라벨	Inference results become ground-truth labels only after you confirm and save them in Labeling.
 WpfInference.Transfer.Done	AI 후보 {0}개를 라벨링에 보냈습니다. 확정하고 저장해야 라벨이 됩니다.	AI suggestions sent to Labeling: {0}. Confirm and save them to create labels.
+WpfInference.Transfer.Empty	Labeling으로 이동 · 전송된 AI 후보 0개	Opened Labeling · No AI suggestions transferred
+WpfInference.Transfer.Changed	전송 취소 · 추론 대상 또는 결과 변경	Transfer canceled · The inference target or result changed.
 WpfInference.Transfer.Blocked	라벨링으로 이동하지 못했습니다. 현재 추론 결과를 유지합니다.	Could not move to labeling. The current inference result is retained.
 WpfInference.Export.Action	결과 내보내기 (CSV)	Export results (CSV)
 WpfInference.Export.Scope	전체 목록에서 선택한 모델의 결과·표시 조건·부품 판정을 내보냅니다. 판정 기준이 없으면 미설정으로 기록합니다.	Export results, display settings and part judgements for the selected model across the full list. Without a decision rule, judgement is recorded as not configured.
@@ -2211,7 +2253,7 @@ WpfInference.Export.Canceled	CSV 저장을 취소했습니다. 추론 결과를 
 WpfInference.Export.Failed	CSV 저장 실패: {0}	CSV save failed: {0}
 WpfInference.Workspace.Target	대상	Target
 WpfInference.Workspace.Run	추론 실행	Run inference
-WpfInference.Workspace.Confidence	표시 신뢰도	Display confidence
+WpfInference.Workspace.Confidence	Confidence	Display confidence
 WpfInference.Workspace.Confidence.ToolTip	표시 신뢰도는 화면에 그릴 결과만 거릅니다. 부품 판정은 판정 기준을 따릅니다.	Display confidence filters only the results drawn on screen. Part judgement follows the decision rule.
 WpfInference.InspectionBadge	검사 모델	Inspection model
 WpfInference.Target.Unexecuted	미실행 전체	All unexecuted images
@@ -2233,7 +2275,7 @@ WpfCandidate.ConfirmVisible.Save	모두 라벨 확정	Confirm all labels
 WpfTraining.Preparation.DataTitle	저장한 라벨로 학습	Train with saved labels
 WpfTraining.Preparation.CheckData	학습 데이터 점검	Check training data
 WpfTraining.Preparation.ModelTitle	이번에 학습할 모델	Model for this training run
-WpfTraining.Preparation.ModelChoice	사전학습 가중치	Pretrained weights
+WpfTraining.Preparation.ModelChoice	Pretrained Weights	Pretrained weights
 WpfTraining.Preparation.ModelLimit	연결된 실행 환경에서 사용할 수 있는 모델입니다. 다른 모델은 실행 환경 설정에서 확인하세요.	Models available in the connected runtime. Check runtime settings for other models.
 WpfTraining.Action.Start	학습 시작	Start training
 WpfTraining.Action.Stop	학습 중단	Stop training
@@ -2245,14 +2287,14 @@ WpfShell.Right.ViewHost	작업 단계 화면	Workflow stage view
 WpfShell.Right.Tab.SavedLabels	저장 라벨	Saved Labels
 WpfShell.Right.Tab.AiCandidates	AI 후보	AI suggestions
 WpfShell.Right.Tab.GuideTools	가이드/도구	Guide / Tools
-WpfShell.Right.Tab.Classes	클래스	Classes
+WpfShell.Right.Tab.Classes	Class	Classes
 WpfShell.Right.Tab.Model	모델	Model
 WpfShell.Right.CollapsedRail	접힌 작업 패널	Collapsed work panel
 WpfShell.Right.ContextBadge	작업 패널 현재 보기	Current work panel view
 WpfShell.Right.Open.Name	작업 패널 열기	Open work panel
 WpfShell.Right.Open.Text	열기	Open
-WpfShell.Right.Title.Dataset	데이터셋	Dataset
-WpfShell.Right.Title.Classes	클래스	Classes
+WpfShell.Right.Title.Dataset	Dataset	Dataset
+WpfShell.Right.Title.Classes	Class	Classes
 WpfShell.Right.Title.CurrentTask	현재 작업	Current Task
 WpfShell.Right.Title.SavedLabels	라벨 편집	Label editing
 WpfShell.Right.Title.AiCandidates	추론 결과	Inference results
@@ -2266,8 +2308,8 @@ WpfShell.Right.Detail.AiCandidates	추론 결과를 확인합니다. 라벨 작�
 WpfShell.Right.Detail.TrainingModel	학습 결과 모델과 현재 검사 모델을 확인합니다.	Review the trained candidate and current inspection model.
 WpfShell.Right.Rail.Home	홈	Home
 WpfShell.Right.Rail.Task	작업	Task
-WpfShell.Right.Rail.Classes	클래스	Classes
-WpfShell.Right.Rail.Labels	라벨	Labels
+WpfShell.Right.Rail.Classes	Class	Classes
+WpfShell.Right.Rail.Labels	Label	Labels
 WpfShell.Right.Rail.AiCandidates	AI 후보	AI
 WpfShell.Right.Rail.Model	모델	Model
 WpfShell.Right.Dock.Collapse	접기	Collapse
@@ -2332,12 +2374,12 @@ WpfCanvas.Static.Fit	맞춤	Fit
 WpfCanvas.Static.Fit.ToolTip	이미지를 캔버스에 맞춥니다.	Fit the image to the canvas.
 WpfCanvas.Static.ActualSize	1:1	1:1
 WpfCanvas.Static.ActualSize.ToolTip	이미지를 1:1 픽셀 크기로 표시합니다.	Show the image at 1:1 pixel size.
-WpfCanvas.Static.Pan	화면 이동	Pan
+WpfCanvas.Static.Pan	Pan	Pan
 WpfCanvas.Static.Pan.ToolTip	이미지 이동 모드로 전환합니다.	Switch to image pan mode.
 WpfCanvas.Static.MoreActions	보조 작업	More actions
 WpfCanvas.Static.MoreActions.ToolTip	자주 쓰지 않는 작업과 설정을 엽니다.	Open less frequent actions and settings.
 WpfCanvas.Reference.GT.Toggle	정답 라벨 겹쳐 보기	Show saved ground-truth labels
-WpfCanvas.Reference.HM.Toggle	히트맵	Heatmap
+WpfCanvas.Reference.HM.Toggle	Heatmap	Heatmap
 WpfCanvas.Reference.GT.Empty	저장된 박스·폴리곤 정답 라벨이 없습니다.	No saved box or polygon ground-truth labels are available.
 WpfCanvas.Reference.GT.Ready	저장된 정답 라벨을 준비했습니다.	Saved ground-truth labels are ready.
 WpfCanvas.Reference.GT.Shown	저장된 정답 라벨을 흰 점선으로 표시합니다.	Showing saved ground-truth labels as white dashed outlines.
@@ -2419,7 +2461,7 @@ WpfCanvas.WorkflowMode.Labeling.ToolTip	라벨링 도구 패널을 열고 가이
 WpfCanvas.WorkflowMode.Inference.Name	AI 후보 확인	Check AI suggestions
 WpfCanvas.WorkflowMode.Inference.Text	AI 후보 확인	Check AI suggestions
 WpfCanvas.WorkflowMode.Inference.ToolTip	AI 후보 확인으로 전환합니다.	Switch to checking AI suggestions.
-WpfCanvas.Action.AddSampleRoi.Name	박스	Add box
+WpfCanvas.Action.AddSampleRoi.Name	Box	Add box
 WpfCanvas.Action.AddSampleRoi.Text	중심 박스 추가	Add center box
 WpfCanvas.Action.AddSampleRoi.ToolTip	현재 이미지 중앙에 새 박스 라벨 추가	Add a new box label at the center of the current image.
 WpfCanvas.Action.TemplateMatching.Name	현재 이미지 템플릿 라벨 초안 생성	Create a template label draft for the current image
@@ -2470,7 +2512,7 @@ WpfCanvas.Save.WaitingAction	저장 대기	Waiting to save
 WpfCanvas.Save.StatusDirty	저장 필요	Save required
 WpfCanvas.Save.StatusDirtyDetail	현재 이미지의 라벨 편집이 아직 파일에 반영되지 않았습니다.	Label edits for the current image are not in the file yet.
 WpfCanvas.Save.StatusSavedDetail	현재 이미지의 라벨이 저장 폴더에 반영되었습니다.	Labels for the current image were written to the storage folder.
-WpfClassCatalog.Panel.Title	클래스	Classes
+WpfClassCatalog.Panel.Title	Class	Classes
 WpfClassCatalog.Section.Classes	새 클래스 이름	New class name
 WpfClassCatalog.ClassName.ToolTip	추가할 클래스 이름	Name of class to add
 WpfClassCatalog.Add.Name	클래스 추가	Add class
@@ -2547,8 +2589,8 @@ WpfClassCatalog.IndexContract	번호는 고정됩니다. 이름 변경·숨김·
 WpfClassCatalog.ColorPreset.Normal	정상	Normal
 WpfClassCatalog.ColorPreset.Defect	불량	Defect
 WpfClassCatalog.ColorPreset.Warning	주의	Warning
-WpfClassCatalog.ColorPreset.Review	검수	Review
-WpfClassCatalog.ColorPreset.Segmentation	세그멘테이션	Segmentation
+WpfClassCatalog.ColorPreset.Review	Review	Review
+WpfClassCatalog.ColorPreset.Segmentation	Segmentation	Segmentation
 WpfClassCatalog.ColorPreset.ForeignMaterial	이물	Foreign material
 WpfClassCatalog.Item.ToolTip	클래스 번호 {0}: {1}\n이 번호를 저장·학습·추론 결과에 씁니다.	Class number {0}: {1}\nThis number is used for saved labels, training, and inference results.
 WpfClassCatalog.Item.Archived	숨김	Hidden
@@ -2591,22 +2633,22 @@ WpfImageQueue.Worklist.Summary.Standard	미완료 · 저장 안 됨 · AI 후보
 WpfImageQueue.Worklist.Summary.Anomaly	미판정 OK/NG 이미지만 모아 순서대로 확인	Review only undecided OK/NG images in order
 WpfImageQueue.Worklist.ToolTip	미완료·저장 안 됨·AI 후보·추론 실패·반려 이미지만 봅니다.	Show only unfinished, unsaved, AI-suggestion, inference-failed, and rejected images.
 WpfImageQueue.Filter.Unfinished	{0}장 보기	View {0} images
-WpfImageQueue.Filter.All	전체	All
+WpfImageQueue.Filter.All	All	All
 WpfImageQueue.Filter.Candidate	AI 후보 {0}	AI suggestions {0}
-WpfImageQueue.Filter.NeedsFix	반려 {0}	Rejected {0}
+WpfImageQueue.Filter.NeedsFix	Rejected {0}	Rejected {0}
 WpfImageQueue.Filter.Failed	실패 {0}	Failed {0}
 WpfImageQueue.Filter.Confirmed	저장됨 {0}	Saved {0}
 WpfImageQueue.Filter.Skipped	숨김 {0}	Hidden {0}
-WpfImageQueue.Filter.NoCandidate	객체 없음 {0}	No objects: {0}
+WpfImageQueue.Filter.NoCandidate	No Object {0}	No objects: {0}
 WpfImageQueue.Filter.ToolTip	상태 필터	Filter by status
-WpfImageQueue.FilterOption.All	전체 상태	All statuses
-WpfImageQueue.FilterOption.Unfinished	미완료	Unfinished
-WpfImageQueue.FilterOption.NeedsFix	반려	Rejected
+WpfImageQueue.FilterOption.All	All	All statuses
+WpfImageQueue.FilterOption.Unfinished	Unfinished	Unfinished
+WpfImageQueue.FilterOption.NeedsFix	Rejected	Rejected
 WpfImageQueue.FilterOption.Requested	추론 중	Running inference
 WpfImageQueue.FilterOption.Candidate	AI 후보	AI suggestions
 WpfImageQueue.FilterOption.Confirmed	저장됨	Saved
 WpfImageQueue.FilterOption.Skipped	숨김	Hidden
-WpfImageQueue.FilterOption.NoCandidate	객체 없음	No objects
+WpfImageQueue.FilterOption.NoCandidate	No Object	No objects
 WpfImageQueue.FilterOption.Failed	실패	Failed
 WpfImageQueue.Search.Name	이미지 목록 검색	Search image list
 WpfImageQueue.Search.ToolTip	파일 이름 검색	Search file names
@@ -2654,7 +2696,7 @@ WpfImageQueue.Anomaly.Suggestion.FoundTitle	OK/NG 폴더 구조를 발견했습�
 WpfImageQueue.Anomaly.Suggestion.FoundText	OK/normal {0}장 → 정상 · NG/abnormal {1}장 → 이상. 총 {2}장 중 아직 판정하지 않은 이미지만 적용합니다.	OK/normal {0} → normal · NG/abnormal {1} → abnormal. Applies only to undecided images among {2} total.
 WpfImageQueue.Decision.Standard	저장	Save
 WpfImageQueue.Decision.Anomaly	판정	Decision
-WpfImageQueue.Secondary.Standard	추론	Inference
+WpfImageQueue.Secondary.Standard	Inference	Inference
 WpfImageQueue.Secondary.Anomaly	상태	Status
 WpfImageQueue.Current.Waiting.Title	이미지 선택	Select an image
 WpfImageQueue.Current.Waiting.StandardDetail	왼쪽 목록에서 이미지를 선택하면 저장·추론 상태를 보여줍니다.	Select an image from the left list to see save and inference status.
@@ -2670,11 +2712,11 @@ WpfImageQueue.Current.SaveRequired.Title	라벨 저장 안 됨	Labels unsaved
 WpfImageQueue.Current.SaveRequired.Badge	저장 안 됨	Unsaved
 WpfImageQueue.Current.NeedsFix.Title	반려 사유 확인	Check rejection reason
 WpfImageQueue.Current.NeedsFix.Detail	반려 사유에 맞게 라벨을 수정하고 저장하면 다시 검수 대기로 돌아갑니다.	Correct and save the labels to return the image to pending review.
-WpfImageQueue.Current.NeedsFix.Badge	반려	Rejected
-WpfImageQueue.Current.QualityReviewed.Title	검수 완료	Label review complete
+WpfImageQueue.Current.NeedsFix.Badge	Rejected	Rejected
+WpfImageQueue.Current.QualityReviewed.Title	Reviewed	Label review complete
 WpfImageQueue.Current.QualityReviewed.Detail	현재 저장 라벨의 검수가 완료되었습니다.	The saved labels for this image have been reviewed.
-WpfImageQueue.Current.QualityReviewed.Badge	검수 완료	Reviewed
-WpfImageQueue.Row.ImageReview.Pending	검수 대기	Review pending
+WpfImageQueue.Current.QualityReviewed.Badge	Reviewed	Reviewed
+WpfImageQueue.Row.ImageReview.Pending	Pending Review	Review pending
 WpfImageQueue.Row.ImageReview.Normal	정상 판정	Marked normal
 WpfImageQueue.Row.ImageReview.Abnormal	이상 판정	Marked abnormal
 WpfImageQueue.Current.Position	현재 이미지 순서	Current image position
@@ -2690,7 +2732,7 @@ WpfImageQueue.Current.Saved.Detail	다음 미완료 이미지로 이동하거나
 WpfImageQueue.Current.Saved.Badge	저장	Saved
 WpfImageQueue.Current.NoCandidate.Title	객체 없음 완료	No-object complete
 WpfImageQueue.Current.NoCandidate.Detail	객체 없음으로 저장됨. 다음 미완료 이미지로 이동하거나 다시 열어 수정하세요.	Saved as No objects. Open the next unfinished image, or reopen this image to edit it.
-WpfImageQueue.Current.NoCandidate.Badge	객체 없음	No objects
+WpfImageQueue.Current.NoCandidate.Badge	No Object	No objects
 WpfImageQueue.Current.AiEmpty.Title	AI 후보 0개	0 AI suggestions
 WpfImageQueue.Current.AiEmpty.Detail	AI 후보가 없습니다.	No AI suggestions.
 WpfImageQueue.Current.AiEmpty.Badge	후보 0	AI 0
@@ -2713,16 +2755,16 @@ WpfImageQueue.Path.Details	경로	Path
 WpfImageQueue.Sample.Load.Name	샘플 빠르게 불러오기	Load sample
 WpfImageQueue.Sample.Load.Text	샘플 불러오기	Load sample
 WpfImageQueue.Sample.Load.ToolTip	설정된 샘플 이미지 다시 불러오기	Reload the configured sample images.
-WpfAnnotationTool.Select	선택	Select
-WpfAnnotationTool.Rectangle	박스	Box
-WpfAnnotationTool.Ellipse	원/타원	Ellipse
-WpfAnnotationTool.Polygon	폴리곤	Polygon
-WpfAnnotationTool.SmartMask	스마트 마스크	Smart Mask
-WpfAnnotationTool.Brush	브러시	Brush
-WpfAnnotationTool.Eraser	지우개	Eraser
-WpfAnnotationTool.PanZoom	화면 이동	Pan
-WpfAnnotationTool.Undo	실행 취소	Undo
-WpfAnnotationTool.Redo	다시 실행	Redo
+WpfAnnotationTool.Select	Select	Select
+WpfAnnotationTool.Rectangle	Box	Box
+WpfAnnotationTool.Ellipse	Ellipse	Ellipse
+WpfAnnotationTool.Polygon	Polygon	Polygon
+WpfAnnotationTool.SmartMask	Smart Mask	Smart Mask
+WpfAnnotationTool.Brush	Brush	Brush
+WpfAnnotationTool.Eraser	Eraser	Eraser
+WpfAnnotationTool.PanZoom	Pan	Pan
+WpfAnnotationTool.Undo	Undo	Undo
+WpfAnnotationTool.Redo	Redo	Redo
 WpfAnnotationTool.Delete	삭제	Delete
 ShellMenu.File	파일(_F)	_File
 ShellMenu.Edit	편집(_E)	_Edit
@@ -2737,14 +2779,14 @@ ShellMenu.Close	레시피 닫기…	Close recipe…
 ShellMenu.Import	레시피 가져오기…	Import recipe…
 ShellMenu.Export	레시피 내보내기…	Export recipe…
 ShellMenu.Exchange	가져오기·내보내기…	Import / export data…
-ShellMenu.Undo	실행 취소	Undo
-ShellMenu.Redo	다시 실행	Redo
+ShellMenu.Undo	Undo	Undo
+ShellMenu.Redo	Redo	Redo
 ShellMenu.Duplicate	선택 객체 복제	Duplicate selected object
 ShellMenu.Delete	선택 객체 삭제	Delete selected object
 ShellMenu.Panels	작업 패널 펼치기/접기	Expand / collapse work panel
 ShellMenu.ResetLayout	기본 배치 복원	Reset layout
 ShellMenu.Log	작업 로그 펼치기/접기	Expand / collapse work log
-ShellMenu.Environment	실행 환경…	Runtime environment…
+ShellMenu.Environment	Runtime…	Runtime environment…
 ShellMenu.Locations	파일 위치…	File locations…
 ShellMenu.Model	학습으로 이동	Go to Training
 ShellMenu.Classes	클래스 관리…	Manage classes…
@@ -2769,7 +2811,7 @@ ShellTransition.Title	저장하지 않은 변경이 있습니다	You have unsave
 ShellTransition.Message	{0} 단계로 이동하기 전에 변경 내용을 저장할까요?	Save your changes before moving to the {0} stage?
 ShellTransition.AnnotationDirty	저장하지 않은 라벨 변경	Unsaved label changes
 ShellTransition.SettingsDirty	저장하지 않은 레시피 설정	Unsaved recipe settings
-ShellTransition.AnnotationName	라벨	labels
+ShellTransition.AnnotationName	Label	labels
 ShellTransition.SettingsName	레시피 설정	recipe settings
 ShellTransition.Save	저장 후 계속	Save and continue
 ShellTransition.Discard	저장 안 함	Don’t save
@@ -2791,10 +2833,10 @@ ShellTransition.ClosedStatus	레시피를 닫았습니다.	Recipe closed.
 ShellMenu.Reason.ManualSelection	복제할 박스·폴리곤·마스크 라벨을 선택하세요.	Select a box, polygon, or mask label to duplicate.
 WpfCanvas.ShortcutToggle	단축키	Shortcuts
 WpfRecipeStart.WorkHistory.Title	저장된 작업 기록	Saved work records
-WpfRecipeStart.WorkHistory.Labeling	라벨링	Labeling
-WpfRecipeStart.WorkHistory.Review	라벨 검수	Label review
-WpfRecipeStart.WorkHistory.Training	학습	Training
-WpfRecipeStart.WorkHistory.Inference	추론	Inference
+WpfRecipeStart.WorkHistory.Labeling	Labeling	Labeling
+WpfRecipeStart.WorkHistory.Review	Label Review	Label review
+WpfRecipeStart.WorkHistory.Training	Training	Training
+WpfRecipeStart.WorkHistory.Inference	Inference	Inference
 WpfRecipeStart.WorkHistory.LabelingSummary	이미지 {0}장 · 객체 {1}개	{0} images · {1} objects
 WpfRecipeStart.WorkHistory.ReviewUnknown	연결된 원본 이미지 폴더에서 검수·판정 상태를 확인할 수 없습니다.	Review and judgement status is unavailable for the connected source image folder.
 WpfRecipeStart.WorkHistory.QualitySummary	검수 완료 {0}/{1}장 · 반려 {2}장	Reviewed {0}/{1} · rejected {2}
@@ -2836,7 +2878,7 @@ WpfCanvas.ToolContext.CurrentClass	현재 라벨 클래스	Current label class
 WpfCanvas.ToolContext.SelectedObject	선택 객체	Selected object
 WpfCanvas.ToolContext.TwoPoint	2점 드래그	Two-point drag
 WpfCanvas.ToolContext.FourPoint	4점 극점	Four-point extremes
-WpfCanvas.ToolContext.Setup	마스크 설정	Mask settings
+WpfCanvas.ToolContext.Setup	Mask 설정	Mask settings
 WpfCanvas.ToolContext.AutoContourOn	자동 윤곽: 켜짐	Auto contour: On
 WpfCanvas.ToolContext.AutoContourOff	자동 윤곽: 꺼짐	Auto contour: Off
 WpfCanvas.ToolContext.EraserCurrentClass	드래그로 마스크 지우기 · 현재 클래스의 표시 중이며 잠기지 않은 마스크만 지웁니다	Drag to erase masks · Only visible, unlocked masks in the current class
@@ -2845,8 +2887,8 @@ WpfCanvas.ToolContext.EraserSelectFirst	지우개 범위: 선택한 마스크 �
 WpfCanvas.ToolContext.EraserVisible	드래그로 마스크 지우기 · 표시 중이며 잠기지 않은 마스크만 지웁니다	Drag to erase masks · Only visible, unlocked masks
 WpfCanvas.ToolContext.CandidateBrush	AI 후보 보정: 드래그해 후보 영역을 더하거나 빼고 후보 적용을 누르세요. 파일 저장은 별도입니다.	Edit the AI suggestion: paint or erase, then apply the suggestion. Saving the file is separate.
 WpfCanvas.ToolContext.CandidateEraser	AI 후보 보정: 지우개로 후보 영역을 정리한 뒤 후보 적용을 누르세요. 파일 저장은 별도입니다.	Edit the AI suggestion: clean the region with the eraser, then apply. Saving the file is separate.
-WpfCanvas.ToolContext.BoxInput	박스 입력	Box input
-WpfCanvas.ToolContext.CandidateAction	스마트 마스크	Smart Mask
+WpfCanvas.ToolContext.BoxInput	Box 입력	Box input
+WpfCanvas.ToolContext.CandidateAction	Smart Mask	Smart Mask
 WpfCanvas.ToolContext.CandidateReady	박스를 그린 뒤 스마트 마스크로 후보를 만드세요.	Draw a box, then create a candidate with Smart Mask.
 WpfCanvas.ToolContext.CandidateBusy	마스크 생성 중...	Generating mask...
 WpfCanvas.ToolContext.CandidateRegenerate	후보 다시 생성	Regenerate candidate
@@ -2867,7 +2909,7 @@ WpfObjectReview.Edit.Delete.ToolTip	선택한 저장 라벨 삭제	Delete the se
 WpfObjectReview.Edit.Apply.ToolTip	선택한 저장 라벨 클래스 변경	Change the selected saved label class.
 WpfObjectReview.Edit.Multiple.ToolTip	목록에서 선택한 편집 가능 세그먼트에 같은 클래스를 적용합니다. 한 번에 실행 취소할 수 있습니다.	Apply the same class to selected editable segments in the list. Undo restores the entire operation.
 WpfObjectReview.Edit.Class.ToolTip	선택한 저장 라벨에 적용할 클래스	Class to apply to the selected saved label
-WpfObjectReview.QualityReview.Options	라벨 검수 옵션	Label review options
+WpfObjectReview.QualityReview.Options	Label Review 옵션	Label review options
 WpfObjectReview.Segmentation.Edit.Options	세그먼트 편집 옵션	Segment edit options
 WpfObjectReview.Segmentation.Edit.Advanced	세그먼트 고급 편집	Advanced segment editing
 WpfObjectReview.Session.SelectHint	수동 박스 또는 세그먼트를 선택하세요.	Select a manual box or segment.
@@ -2879,9 +2921,15 @@ WpfCandidate.Draft.ConfirmAllHint	표시된 확정 가능한 AI 후보를 모두
 WpfCandidate.Draft.PanelDetail	현재 이미지의 AI 후보를 확인합니다.	Check AI suggestions for the current image.
 WpfCandidate.Draft.PanelScope	맞는 후보를 확정하면 편집 라벨이 됩니다. 파일에 반영하려면 저장하세요. 건너뛰기는 확정하지 않고, 다음 후보가 있으면 그 후보로 넘어갑니다.	Confirm correct candidates as editable labels, then save to write them to files. Skip does not accept this suggestion and moves to the next one, if any.
 WpfCandidate.Draft.RoleResult	확정: 편집 라벨 추가 · 건너뛰기: 확정하지 않음	Accept: add editable labels · Skip: leave unconfirmed
+WpfCandidate.Filter.Class	Class	Class
+WpfCandidate.Filter.Confidence	Confidence	Confidence
+WpfCandidate.Filter.AllClasses	전체 보기	All classes
+WpfCandidate.Filter.Count	AI 후보 {0}/{1}	AI {0}/{1}
+WpfCandidate.Filter.ConfirmCount	표시된 {0}개 확정	Confirm {0} shown
+WpfCandidate.Filter.Empty	조건에 맞는 후보 없음	No matching suggestions
 WpfCandidate.Inline.Count	AI 후보 {0}개	AI suggestions {0}
 WpfCandidate.Inline.Source	후보	Candidate
-WpfCandidate.Inline.SmartMask	스마트	Smart Mask
+WpfCandidate.Inline.SmartMask	Smart Mask	Smart Mask
 WpfCandidate.Inline.SkipHint	이 AI 후보만 건너뜁니다. 라벨 파일은 바뀌지 않습니다. (Delete)	Skip only this AI suggestion. Label files remain unchanged. (Delete)
 WpfCandidate.Inline.Filtered	표시할 후보가 없습니다. '보조 편집 · 작업 기록'에서 표시 신뢰도를 낮춰 보세요.	No candidates to display. Lower display confidence in 'More editing · history'.
 WpfCandidate.Inline.Confidence	AI 후보 표시 신뢰도	AI suggestion confidence threshold
@@ -2912,7 +2960,7 @@ WpfInference.Seen.NoNext	표시 목록에 다음 미확인 결과가 없습니�
 WpfInference.Seen.OpenFailed	이동을 완료하지 못했습니다. 현재 이미지를 유지합니다.	Navigation could not complete. The current image is retained.
 WpfTraining.Readiness.Title	학습 준비 상태	Training readiness
 WpfTraining.Readiness.Resolve	확인 / 해결	Check / resolve
-WpfTraining.Readiness.Runtime	실행 환경	Runtime environment
+WpfTraining.Readiness.Runtime	Runtime	Runtime environment
 WpfTraining.Readiness.Unknown	설정 확인으로 GPU·메모리 성능을 판단할 수 없습니다. 실제 장비에서 확인하세요.	Configuration checks do not measure GPU or memory performance. Check the actual hardware.
 WpfTraining.Readiness.RuntimeUnknown	실행 환경 미확인. 환경 확인을 눌러 설치 상태와 경로를 점검하세요.	Runtime not checked. Choose Check environment to check installation and paths.
 WpfTraining.Readiness.CheckRuntime	환경 확인	Check environment
@@ -2922,7 +2970,7 @@ WpfTraining.Comparison.Candidate	B · 새 모델	B · new model
 WpfTraining.Comparison.PreviewEmpty	차이 예시를 선택하면 두 모델의 저장된 검출 결과를 같은 이미지에서 확인할 수 있습니다.	Select a difference example to view both stored predictions on the same image.
 WpfTraining.Comparison.Boundary	두 모델의 결과가 달라도 정답 라벨이 틀렸다는 뜻은 아닙니다. 정답 라벨과 비교해 확인하세요.	Disagreement between two models does not by itself mean a ground-truth label error. Check the differences against the ground-truth labels.
 WpfTraining.Comparison.LabelReview	라벨 확인	Check labels
-WpfTraining.Comparison.QualityReview	라벨 검수	Review labels
+WpfTraining.Comparison.QualityReview	Label Review	Review labels
 WpfTraining.Comparison.Return	모델 비교로 돌아가기	Return to model comparison
 WpfTraining.Comparison.Details	비교 결과 상세 / 보고서	Comparison details / report
 WpfTraining.Comparison.ReviewActive	라벨 확인 중 · 라벨 저장과 라벨 검수는 해당 화면에서 실행하세요.	Checking labels · Save and review labels in their respective views.
@@ -2987,8 +3035,11 @@ WpfShell.Window.Restore	복원	Restore
 WpfShell.Window.Close	닫기	Close
 WpfCanvas.SaveNext.Name	저장하고 다음 →	Save and next →
 WpfCanvas.SaveNext.Empty	라벨이 없습니다. 객체가 없는 이미지면 ‘객체 없음’을 선택하세요.	No labels. Select ‘No object’ if this image has no objects.
+WpfCanvas.SaveNext.OutsideFilter	필터 내 미완료 0장	No unfinished images in filter
+WpfCanvas.SaveNext.LoadFailed	열기 실패 · {0}	Open failed · {0}
+WpfCanvas.SaveNext.QueueUnavailable	목록 확인 불가	List unavailable
 WpfCanvas.SaveNext.ToolTip	라벨을 저장한 뒤 다음 미완료 이미지로 이동합니다. Ctrl+Enter	Save labels and open the next unfinished image. Ctrl+Enter
-WpfObjectReview.Class.Title	클래스	Classes
+WpfObjectReview.Class.Title	Class	Classes
 WpfObjectReview.Class.SelectionHint	1–9 · 선택 객체는 클래스 변경	1–9 · Set selected object class
 WpfObjectReview.Advanced.Title	보조 편집 · 작업 기록	More editing · history
 WpfObjectReview.Row.Visibility	객체 표시 전환	Toggle object visibility
@@ -2999,16 +3050,33 @@ WpfObjectReview.Summary.Empty	현재 이미지 객체 없음	No objects in this 
 WpfObjectReview.EmptyHint	아직 객체가 없습니다. 왼쪽 도구로 그리거나 Ctrl+I로 AI 후보를 만드세요.	No objects yet. Draw with the tools on the left or press Ctrl+I to create AI suggestions.
 WpfObjectReview.Summary.Count	객체 {0}	Objects {0}
 WpfObjectReview.Scope.PendingCandidates	미확정 AI 후보 표시 안 함	Unconfirmed AI suggestions are hidden
-WpfObjectReview.Row.Ellipse	타원	Ellipse
-WpfObjectReview.Row.Mask	마스크	Mask
+WpfObjectReview.Row.Ellipse	Ellipse	Ellipse
+WpfObjectReview.Row.Mask	Mask	Mask
+WpfObjectReview.Row.DuplicateBoxes	중복 박스 {0}개	Duplicate boxes ({0})
 WpfObjectReview.Row.Hidden	숨김	Hidden
 WpfObjectReview.Row.Locked	잠금	Locked
 WpfObjectReview.Row.Pinned	이동 고정	Pinned
 WpfCanvas.LabelClass.ShortcutToolTip	단축키 {0} · 클래스 번호 {1} · 선택 객체 변경 / 다음 그리기: {2}	Shortcut {0} · Class number {1} · Change selected object / next drawing: {2}
 WpfCanvas.LabelClass.DrawToolTip	YOLO 클래스 ID(0부터) {0} · 다음 그리기: {1}	YOLO class ID (zero-based) {0} · Next drawing: {1}
 WpfCanvas.PreviousLabels.Section	빠른 입력	Quick input
-WpfCanvas.PreviousLabels.Name	이전 이미지 라벨 가져오기	Import previous image labels
-WpfCanvas.PreviousLabels.Hint	Ctrl+Shift+V · 바로 앞 이미지의 저장 라벨을 추가합니다. 위치를 확인한 뒤 저장하세요. Ctrl+Z로 취소할 수 있습니다.	Ctrl+Shift+V · Add the preceding image's saved labels. Check their positions before saving. Undo with Ctrl+Z.
+WpfObjectReview.QuickInput.InspectionModel	{0} · 신뢰도 {1} 이상	{0} · Confidence {1} or higher
+WpfCanvas.PreviousBox.Find	이전 박스 위치 찾기	Locate previous box
+WpfCanvas.PreviousBox.Hint	이전 이미지의 저장된 박스 1개와 겹치는 위치에서 일치하는 영역을 찾습니다.	Find a match overlapping the position of the single box saved on the previous image.
+WpfCanvas.PreviousBox.Apply	찾은 위치 적용	Apply match
+WpfCanvas.PreviousBox.Cancel	취소	Cancel
+WpfCanvas.PreviousBox.FindUnavailable	미저장 편집이나 라벨이 없는 이미지에서만 찾을 수 있습니다.	Find is available on an unlabeled image with no pending edits.
+WpfCanvas.PreviousBox.Blocked	편집 중이거나 라벨이 있는 이미지에는 적용할 수 없습니다.	Unavailable during editing or on a labeled image.
+WpfCanvas.PreviousBox.NeedSingleBox	이전 이미지에 저장된 박스가 1개 필요합니다.	The previous image must have one saved box.
+WpfCanvas.PreviousBox.Unavailable	이전 박스 검색 불가	Previous box search unavailable
+WpfCanvas.PreviousBox.Missing	일치하는 영역 없음	No match
+WpfCanvas.PreviousBox.Ambiguous	여러 위치가 일치합니다.	Multiple matches
+WpfCanvas.PreviousBox.Outside	이전 박스와 겹치는 위치에 일치하는 영역이 없습니다.	No match overlaps the previous box.
+WpfCanvas.PreviousBox.Preview	이전 박스 위치 미리보기	Previous box preview
+WpfCanvas.PreviousBox.Applied	이전 박스 1개 적용	Applied one previous box
+WpfCanvas.PreviousBox.Cancelled	박스 찾기 취소	Box search canceled
+WpfCanvas.PreviousBox.Searching	이전 박스 찾는 중	Locating previous box
+WpfCanvas.PreviousLabels.Name	이전 좌표로 복사	Copy original position
+WpfCanvas.PreviousLabels.Hint	Ctrl+Shift+V · 이전 이미지의 저장 라벨을 원래 좌표로 복사합니다. Ctrl+Z로 취소할 수 있습니다.	Ctrl+Shift+V · Copy the previous image's saved labels at their original coordinates. Undo with Ctrl+Z.
 WpfCanvas.PreviousLabels.Empty	이전 이미지에 가져올 라벨이 없습니다.	The preceding image has no labels to import.
 WpfCanvas.PreviousLabels.FinishWork	진행 중인 작업이나 그리기를 마친 뒤 이전 이미지 라벨을 가져오세요.	Finish the current operation or drawing before importing previous labels.
 WpfCanvas.PreviousLabels.LoadBlocked	현재 이미지의 라벨 읽기 오류를 해결한 뒤 가져오세요.	Resolve the current image's label loading error before importing.
@@ -3017,13 +3085,13 @@ WpfCanvas.PreviousLabels.OpenImage	라벨을 가져오려면 이미지를 먼저
 WpfCanvas.PreviousLabels.UnknownClass	등록되지 않은 클래스의 라벨은 가져올 수 없습니다.	Labels for an unregistered class cannot be imported.
 WpfCanvas.PreviousLabels.ReadFailed	이전 이미지 라벨을 가져오지 못했습니다. 현재 라벨은 유지됩니다. {0}	Could not import previous image labels. Current labels are unchanged. {0}
 WpfCanvas.PreviousLabels.Imported	이전 이미지({0}) 라벨 {1}개를 가져왔습니다 · 위치를 확인한 뒤 저장하세요.	Imported {1} labels from the preceding image ({0}) · Check their positions before saving.
-WpfReview.Mode.Labeling	라벨링	Labeling
-WpfReview.Mode.Count	라벨 검수 {0}	Label review {0}
-WpfReview.Filter.Pending	검수 대기	Pending review
-WpfReview.Status.Unworked	미완료	Unfinished
-WpfReview.Status.Labeled	라벨 완료	Labeled
-WpfReview.Status.Reviewed	검수 완료	Reviewed
-WpfReview.Status.Rejected	반려	Rejected
+WpfReview.Mode.Labeling	Labeling	Labeling
+WpfReview.Mode.Count	Label Review {0}	Label review {0}
+WpfReview.Filter.Pending	Pending Review	Pending review
+WpfReview.Status.Unworked	Unfinished	Unfinished
+WpfReview.Status.Labeled	Labeled	Labeled
+WpfReview.Status.Reviewed	Reviewed	Reviewed
+WpfReview.Status.Rejected	Rejected	Rejected
 WpfReview.Status.NoImage	이미지 없음	No image
 WpfReview.Detail.NoImage	검수할 이미지를 먼저 여세요.	Open an image to review.
 WpfReview.Detail.Unworked	라벨을 저장하거나 객체 없음을 선택한 뒤 승인하세요.	Save labels or select No objects before approving.
@@ -3097,18 +3165,18 @@ WpfDatasetWorkspace.AddFolder.Failed	폴더를 추가하지 못했습니다. 폴
 WpfDatasetWorkspace.AddFolder.Added	원본 이미지 {0}장을 추가했습니다. 기존 이미지는 유지됩니다.	Added {0} source images. Existing images are retained.
 WpfDatasetWorkspace.AddFolder.RefreshFailed	폴더를 저장했지만 이미지 목록을 불러오지 못했습니다. 새로 고침을 눌러 다시 시도하세요.	The folder was saved, but the image list could not be loaded. Refresh to try again.
 WpfDatasetWorkspace.SourceSummary	{0}장 · 원본 폴더는 읽기 전용으로 사용합니다.	Images: {0} · Source folder is read-only.
-WpfDatasetWorkspace.ClassTitle	클래스 {0}	Classes {0}
+WpfDatasetWorkspace.ClassTitle	Class {0}	Classes {0}
 WpfDatasetWorkspace.AddClass	+ 추가	+ Add
 WpfDatasetWorkspace.ClassHint	번호 고정 · 이름 변경·숨김만 가능 · 기존 라벨 유지	Class numbers stay fixed. You can only rename or hide classes; existing labels stay unchanged.
-WpfDatasetWorkspace.SplitTitle	분할	Split
+WpfDatasetWorkspace.SplitTitle	Split	Split
 WpfDatasetWorkspace.SplitHint	테스트 분할은 모델 비교에만 사용하며 학습에는 넣지 않습니다.	Use test-split images only for model comparison, never for training.
 WpfDatasetWorkspace.SplitSummary	학습 {0} · 검증 {1} · 테스트 {2} · 제외 {3}	Train {0} · Valid {1} · Test {2} · Excluded {3}
-WpfDatasetWorkspace.Split.all	모든 분할	All splits
-WpfDatasetWorkspace.Split.train	학습	Train
-WpfDatasetWorkspace.Split.valid	검증	Valid
-WpfDatasetWorkspace.Split.test	테스트	Test
+WpfDatasetWorkspace.Split.all	All Splits	All splits
+WpfDatasetWorkspace.Split.train	Train	Train
+WpfDatasetWorkspace.Split.valid	Val	Valid
+WpfDatasetWorkspace.Split.test	Test	Test
 WpfDatasetWorkspace.Split.excluded	제외	Excluded
-WpfDatasetWorkspace.Version	데이터셋 버전	Dataset version
+WpfDatasetWorkspace.Version	Dataset 버전	Dataset version
 WpfDatasetVersion.LastRecorded	마지막 저장 버전	Last recorded version
 WpfDatasetVersion.LastRecordedUnavailable	현재 원본 폴더를 확인할 수 없습니다. 마지막 저장 기록: {0}. 폴더를 복구한 뒤 레시피를 저장하세요.	The current source folders are unavailable. Last recorded version: {0}. Restore the folders and save the recipe.
 WpfDatasetVersion.LastRecordedDetail	마지막 저장 기록: {0}\n{1}	Last saved record: {0}\n{1}
@@ -3144,13 +3212,13 @@ WpfDatasetWorkspace.Continue	라벨링 계속 · 미완료 {0}장	Continue label
 WpfDatasetWorkspace.Training	학습 준비로	Prepare training
 WpfDatasetWorkspace.Assigned	{0}장을 ‘{1}’으로 지정했습니다. 라벨·판정·검수 기록은 유지됩니다.	Assigned {0} images to ‘{1}’. Labels, verdicts and reviews are preserved.
 WpfDatasetWorkspace.AssignFailed	분할을 저장하지 못했습니다. 기존 분할을 유지합니다. {0}	Could not save the split. Previous assignments are preserved. {0}
-WpfDatasetWorkspace.Filter.all	전체	All
-WpfDatasetWorkspace.Filter.todo	미완료	Unfinished
-WpfDatasetWorkspace.Filter.labeled	라벨 완료	Labeled
-WpfDatasetWorkspace.Filter.judged	판정 완료	Judged
-WpfDatasetWorkspace.Filter.reviewed	검수 완료	Reviewed
-WpfDatasetWorkspace.Filter.rejected	반려	Rejected
-WpfDatasetWorkspace.Filter.noobj	객체 없음	No object
+WpfDatasetWorkspace.Filter.all	All	All
+WpfDatasetWorkspace.Filter.todo	Unfinished	Unfinished
+WpfDatasetWorkspace.Filter.labeled	Labeled	Labeled
+WpfDatasetWorkspace.Filter.judged	Judged	Judged
+WpfDatasetWorkspace.Filter.reviewed	Reviewed	Reviewed
+WpfDatasetWorkspace.Filter.rejected	Rejected	Rejected
+WpfDatasetWorkspace.Filter.noobj	No Object	No object
 WpfDatasetWorkspace.Normal	정상	Normal
 WpfDatasetWorkspace.Abnormal	이상	Abnormal
 WpfDatasetWorkspace.ObjectCount	{0}개	{0} objects
@@ -3165,19 +3233,19 @@ WpfComparisonWorkspace.PerformanceTab	성능 비교	Performance
 WpfComparisonWorkspace.RuleTab	판정 기준	Decision rules
 WpfComparisonWorkspace.FairComparison	같은 데이터셋 버전의 테스트 이미지로 평가한 기록끼리만 순위를 매깁니다. 다른 버전은 흐리게 표시합니다.	Rank only evaluations of test images from the same dataset version. Other versions appear dimmed.
 WpfComparisonWorkspace.ReferenceData	기준 데이터	Evaluation data
-WpfComparisonWorkspace.Run	모델 평가	Evaluate models
+WpfComparisonWorkspace.Run	Evaluation	Evaluate models
 WpfComparisonWorkspace.AB	A / B	A / B
 WpfComparisonWorkspace.Rank	순위	#
 WpfComparisonWorkspace.Model	모델	Model
-WpfComparisonWorkspace.Version	데이터셋 버전	Dataset version
+WpfComparisonWorkspace.Version	Dataset 버전	Dataset version
 WpfComparisonWorkspace.mAP50	mAP50	mAP50
 WpfComparisonWorkspace.mAP50-95	mAP50-95	mAP50-95
-WpfComparisonWorkspace.Precision	정밀도	Precision
-WpfComparisonWorkspace.Recall	재현율	Recall
+WpfComparisonWorkspace.Precision	Precision	Precision
+WpfComparisonWorkspace.Recall	Recall	Recall
 WpfComparisonWorkspace.F1	F1	F1
 WpfComparisonWorkspace.Takt	처리 ms/장	Time ms/image
-WpfShell.Header.Recipes	레시피	Recipes
-WpfShell.Header.Environment	실행 환경	Runtime environment
+WpfShell.Header.Recipes	Recipe	Recipes
+WpfShell.Header.Environment	Runtime	Runtime environment
 WpfShell.Header.FindCommand	명령 찾기	Find command
 WpfShell.Header.Shortcuts	단축키	Keyboard shortcuts
 WpfShell.Header.Menu	메뉴	Menu
@@ -3194,9 +3262,19 @@ WpfComparisonWorkspace.AllErrors	테스트 전체 오류	Errors across all evalu
 WpfComparisonWorkspace.Misses	미검	Misses
 WpfComparisonWorkspace.Extras	과검	Extra detections
 WpfComparisonWorkspace.ImageErrorSummary	과검 {0} · 미검 {1}	Extra detections {0} · misses {1}
-WpfComparisonWorkspace.ClassMetric	클래스별 AP50	AP50 by class
+WpfComparisonWorkspace.ClassMetric	Class AP50	AP50 by class
 WpfComparisonWorkspace.ClassLegend	A 파랑 · B 주황	A blue · B orange
 WpfComparisonWorkspace.Adopt	B를 검사 모델로 지정…	Set B as inspection model…
+WpfComparisonWorkspace.AdoptCurrent	B가 현재 검사 모델입니다	B is the current inspection model
+WpfComparisonWorkspace.AdoptHistory	이전 평가 버전 · 현재 Dataset에서 다시 평가	Previous evaluation version · Re-evaluate on the current dataset
+WpfComparisonWorkspace.AdoptImages	이미지별 평가 결과 누락 · A/B 재평가 필요	Incomplete per-image results · Re-evaluate A and B
+WpfComparisonWorkspace.AdoptImageFile	평가 이미지 확인 불가 · 원본 복원 필요	Evaluation image unavailable · Restore the original file
+WpfComparisonWorkspace.AdoptWeights	가중치 변경 · 평가에 사용한 파일 복원 필요	Weights changed · Restore the file used for evaluation
+WpfComparisonWorkspace.AdoptNotEligible	지정할 수 없는 모델 · 다른 B 선택	Model not eligible · Choose another B
+WpfComparisonWorkspace.ReviewingImage	모델 비교 · {0}	Model comparison · {0}
+WpfComparisonWorkspace.PreviousEvaluationCurrent	이전 평가 · 라벨 변경 {0}장 (현재 사진 {1} 포함) · 재평가 필요	Previous evaluation · Labels changed on {0} images, including {1} · Re-evaluation required
+WpfComparisonWorkspace.PreviousEvaluationCount	이전 평가 · 라벨 변경 {0}장 · 재평가 필요	Previous evaluation · Labels changed on {0} images · Re-evaluation required
+WpfComparisonWorkspace.PreviousEvaluation	이전 평가 · {0} 라벨 변경 · 재평가 필요	Previous evaluation · Labels changed for {0} · Re-evaluation required
 WpfComparisonWorkspace.ReviewLabels	라벨링에서 확인	Check in labeling
 WpfComparisonWorkspace.ReviewHint	선택한 이미지를 라벨링에서 열어 정답 라벨을 확인합니다.	Open the selected image in labeling to check its ground-truth labels.
 WpfComparisonWorkspace.ConfirmTitle	이 모델을 검사 모델로 지정할까요?	Set this model as the inspection model?
@@ -3226,7 +3304,7 @@ WpfComparisonWorkspace.RecommendationFaster	{0} 최고값과 0.005 이내 중 �
 WpfComparisonWorkspace.AnalysisDifference	A → B 차이	A → B difference
 WpfComparisonWorkspace.AnalysisChange	차이	Change
 WpfComparisonWorkspace.AnalysisNote	테스트 {0}장 · 초록은 B가 나음, 빨강은 B가 나쁨	{0} test images · green: B is better, red: B is worse
-WpfComparisonWorkspace.SweepTitle	신뢰도별 F1(실선)·재현율(점선)	F1 (solid) and recall (dashed) by confidence
+WpfComparisonWorkspace.SweepTitle	Confidence별 F1(실선)·Recall(점선)	F1 (solid) and recall (dashed) by confidence
 WpfComparisonWorkspace.SweepEmpty	이 평가 기록에는 신뢰도별 결과가 없습니다. 다시 평가하면 표시됩니다.	This evaluation has no results by confidence. Re-evaluate to show them.
 WpfComparisonWorkspace.SweepCurrent	현재 {0}	Current {0}
 WpfComparisonWorkspace.SweepBest	F1 최대: A {0}에서 {1} · B {2}에서 {3}	Highest F1: A {1} at {0} · B {3} at {2}
@@ -3250,11 +3328,11 @@ WpfComparisonWorkspace.Adopted	검사 모델을 지정했습니다.	Inspection m
 WpfComparisonWorkspace.AdoptionFailed	모델 지정을 저장하지 못했습니다: {0}	Could not save the inspection model setting: {0}
 WpfComparisonWorkspace.Completed	모델 비교를 마쳤습니다.	Model comparison complete.
 WpfComparisonWorkspace.StageProgress	4. 모델 비교	4. Model comparison
-WpfComparisonWorkspace.Title	모델 비교	Model comparison
+WpfComparisonWorkspace.Title	Model Comparison	Model comparison
 WpfComparisonWorkspace.StageDetail	같은 테스트 이미지로 성능과 오류를 비교한 뒤 검사 모델을 지정하세요.	Compare performance and errors on the same test images, then set the inspection model.
 WpfComparisonWorkspace.StageNext	A/B 비교 → 이유 입력 → 검사 모델 지정	Compare A/B → enter a reason → set the inspection model
-WpfShell.Stage.Comparison.Text	모델 비교	Comparison
-WpfShell.Stage.Comparison.Name	모델 비교 단계	Model comparison stage
+WpfShell.Stage.Comparison.Text	Model Comparison	Comparison
+WpfShell.Stage.Comparison.Name	Model Comparison	Model comparison stage
 WpfShell.Stage.Comparison.ToolTip	같은 평가 데이터로 모델을 비교하고 검사 모델을 지정합니다.	Compare models on the same evaluation data and set the inspection model.
 WpfComparisonWorkspace.SnapshotFailed	평가 데이터 버전을 확인하지 못했습니다: {0}	Could not verify the evaluation data version: {0}
 WpfComparisonWorkspace.WeightsChanged	평가 후 모델 파일이 변경되었습니다. 다시 평가한 뒤 지정하세요.	The model file changed after evaluation. Re-evaluate before setting the inspection model.
@@ -3272,13 +3350,13 @@ WpfComparisonWorkspace.MaskMap50	mAP50(mask)	mAP50(mask)
 WpfComparisonWorkspace.MeanIoU	mIoU	mIoU
 WpfComparisonWorkspace.Dice	Dice	Dice
 WpfComparisonWorkspace.AUROC	AUROC	AUROC
-WpfComparisonWorkspace.Accuracy	정확도	Accuracy
+WpfComparisonWorkspace.Accuracy	Accuracy	Accuracy
 WpfComparisonWorkspace.FalseNegativeRate	미검률 %	Miss rate %
 WpfComparisonWorkspace.FalsePositiveRate	과검률 %	False alarm %
-WpfComparisonWorkspace.Threshold	임계값	Threshold
+WpfComparisonWorkspace.Threshold	Threshold	Threshold
 WpfComparisonWorkspace.SizeMB	크기 MB	Size MB
 WpfComparisonWorkspace.TrainingMinutes	학습 분	Train min
-WpfComparisonWorkspace.ClassIoU	클래스별 IoU	IoU by class
+WpfComparisonWorkspace.ClassIoU	Class IoU	IoU by class
 WpfComparisonWorkspace.AnomalyEvidence	테스트 {0}장 · 모델별 임계값	{0} test images · model-specific thresholds
 WpfComparisonWorkspace.DifferentVersion	다른 데이터 버전	Different data version
 WpfTrainingWorkspace.History	학습 기록	Training history
@@ -3291,14 +3369,14 @@ WpfTrainingWorkspace.NewTitle	새 학습	New training
 WpfTrainingWorkspace.Introduction	같은 데이터와 설정으로 고른 모델을 차례로 학습합니다.	Train the selected models in sequence using the same data and settings.
 WpfTrainingWorkspace.DataSection	1 · 데이터	1 · Data
 WpfTrainingWorkspace.ChangeSplit	분할 변경 → 데이터셋	Change split → Dataset
-WpfTrainingWorkspace.OnlyReviewed	검수 완료 이미지만 사용	Use reviewed images only
+WpfTrainingWorkspace.OnlyReviewed	Reviewed 이미지만 사용	Use reviewed images only
 WpfTrainingWorkspace.ModelSection	2 · 모델	2 · Models
 WpfTrainingWorkspace.MultipleModels	여러 모델을 선택하면 차례로 학습합니다.	Selected models train one at a time.
 WpfTrainingWorkspace.SettingsSection	3 · 학습 설정	3 · Training settings
 WpfTrainingWorkspace.SharedSettings	선택한 모델에 동일하게 적용	Applied to all selected models
-WpfTrainingWorkspace.Epochs	에폭 (전체 데이터 반복 횟수)	Epochs
-WpfTrainingWorkspace.ImageSize	이미지 크기 (px)	Image size (px)
-WpfTrainingWorkspace.BatchSize	배치 크기	Batch size
+WpfTrainingWorkspace.Epochs	Epochs	Epochs
+WpfTrainingWorkspace.ImageSize	Image Size (px)	Image size (px)
+WpfTrainingWorkspace.BatchSize	Batch Size	Batch size
 WpfTrainingWorkspace.Advanced	고급 설정	Advanced settings
 WpfTrainingWorkspace.AdvancedDefaults	추가 설정은 연결된 실행 환경의 기본값을 사용합니다.	Additional settings use the connected runtime defaults.
 WpfTrainingWorkspace.Preflight	시작 전 확인	Before you start
@@ -3308,22 +3386,22 @@ WpfTrainingWorkspace.LiveHint	화면을 옮겨도 학습은 계속됩니다. 완
 WpfTrainingWorkspace.StopCurrent	현재 모델 중지	Stop current model
 WpfTrainingWorkspace.CancelAll	대기열 모두 취소	Cancel all
 WpfTrainingWorkspace.CapturingInput	저장된 이미지와 라벨을 학습 입력으로 고정하는 중…	Capturing saved images and labels for training…
-WpfTrainingWorkspace.LossCaption	손실 (낮을수록 좋음)	Loss (lower is better)
-WpfTrainingWorkspace.TrainSeries	학습	Training
-WpfTrainingWorkspace.ValidationSeries	검증	Validation
+WpfTrainingWorkspace.LossCaption	Loss (낮을수록 좋음)	Loss (lower is better)
+WpfTrainingWorkspace.TrainSeries	Train	Training
+WpfTrainingWorkspace.ValidationSeries	Val	Validation
 WpfTrainingWorkspace.ValidationMetricCaption	검증 {0} (높을수록 좋음)	Validation {0} (higher is better)
 WpfTrainingWorkspace.Metric.map50	mAP50	mAP50
-WpfTrainingWorkspace.Metric.maskMap50	마스크 mAP50	Mask mAP50
+WpfTrainingWorkspace.Metric.maskMap50	Mask mAP50	Mask mAP50
 WpfTrainingWorkspace.Metric.top1Accuracy	Top-1 정확도	Top-1 accuracy
-WpfTrainingWorkspace.ValidationCaption	검증 지표	Validation metric
+WpfTrainingWorkspace.ValidationCaption	Validation Metrics	Validation metric
 WpfTrainingWorkspace.NoLiveMetrics	실행 환경에서 받은 지표 없음	No metrics received from the runtime
 WpfTrainingWorkspace.SaveFailedHint	학습 파일은 보존했습니다. 기록 저장을 다시 시도하거나 파일만 보관하고 계속하세요.	The training file is retained. Retry saving the record, or keep the file and continue.
 WpfTrainingWorkspace.RetrySave	기록 저장 재시도	Retry saving record
 WpfTrainingWorkspace.KeepFile	파일만 보관	Keep file only
 WpfTrainingWorkspace.InferResult	이 모델로 추론	Infer with this model
-WpfTrainingWorkspace.CompareResult	모델 비교	Model comparison
+WpfTrainingWorkspace.CompareResult	Model Comparison	Model comparison
 WpfTrainingWorkspace.Repeat	같은 설정으로 다시	Repeat settings
-WpfTrainingWorkspace.ResultMetrics	모델 평가 지표	Model evaluation metrics
+WpfTrainingWorkspace.ResultMetrics	Evaluation	Model evaluation metrics
 WpfTrainingWorkspace.Duration	학습 시간	Training time
 WpfTrainingWorkspace.AdoptionBoundary	학습만으로 검사 모델이 바뀌지 않습니다. 성능을 비교한 뒤 검사 모델로 지정하세요.	Training does not change the inspection model. Compare performance, then set the model as the inspection model.
 WpfTrainingWorkspace.CompareAndAdopt	비교 후 지정	Compare and set as inspection model
@@ -3336,25 +3414,25 @@ WpfTrainingWorkspace.NoRunCurve	이 학습 기록에는 에폭별 지표 파일�
 WpfTrainingWorkspace.PeerModelColumn	모델	Model
 WpfTrainingWorkspace.LivePeerCompare	같은 데이터셋 버전 모델 {0}개와 비교	compared with models on the same dataset version: {0}
 WpfTrainingWorkspace.LiveThisModel	이 모델	this model
-WpfTrainingWorkspace.EpochTableTitle	에폭별 기록	Epoch log
+WpfTrainingWorkspace.EpochTableTitle	Epoch History	Epoch log
 WpfTrainingWorkspace.EpochTableRecent	최근 {0}개	latest {0}
-WpfTrainingWorkspace.EpochColumn	에폭	Epoch
-WpfTrainingWorkspace.TrainLossColumn	학습 손실	Train loss
-WpfTrainingWorkspace.ValidationLossColumn	검증 손실	Validation loss
+WpfTrainingWorkspace.EpochColumn	Epoch	Epoch
+WpfTrainingWorkspace.TrainLossColumn	Train Loss	Train loss
+WpfTrainingWorkspace.ValidationLossColumn	Val Loss	Validation loss
 WpfTrainingWorkspace.BestEpoch	최고	Best
 WpfTrainingWorkspace.LiveSummaryTitle	진행 요약	Progress summary
 WpfTrainingWorkspace.LiveBest	최고 {0}	Best {0}
-WpfTrainingWorkspace.LiveEpochDetail	· 에폭 {0}	· epoch {0}
-WpfTrainingWorkspace.LivePeerAt	에폭 {0}의 {1}	{1} at epoch {0}
+WpfTrainingWorkspace.LiveEpochDetail	· Epoch {0}	· epoch {0}
+WpfTrainingWorkspace.LivePeerAt	Epoch {0}의 {1}	{1} at epoch {0}
 WpfTrainingWorkspace.LivePeerDelta	(이 모델 {0})	(this model {0})
-WpfTrainingWorkspace.LiveSecondsPerEpoch	에폭당 시간	Time per epoch
+WpfTrainingWorkspace.LiveSecondsPerEpoch	Time per Epoch	Time per epoch
 WpfTrainingWorkspace.LiveSeconds	{0:0.0}초	{0:0.0} s
 WpfTrainingWorkspace.LiveMeasuring	측정 중	Measuring
 WpfTrainingWorkspace.LiveRemaining	남은 예상	Remaining (est.)
 WpfTrainingWorkspace.LiveRemainingValue	약 {0}분	about {0} min
 WpfTrainingWorkspace.LiveRemainingQueue	· 대기 {0}개 포함	· includes {0} waiting
 WpfTrainingWorkspace.LiveNextModel	다음 모델	Next model
-WpfTrainingWorkspace.LiveNextValue	· 에폭 {0} · {1}px	· {0} epochs · {1} px
+WpfTrainingWorkspace.LiveNextValue	· Epoch {0} · {1}px	· {0} epochs · {1} px
 WpfTrainingWorkspace.LiveNoNext	없음 · 이 모델이 마지막	None · this is the last model
 WpfTrainingWorkspace.SettingsRange	에폭 1–1000, 이미지 크기 64–2048 (32의 배수), 배치 크기 1–128을 입력하세요.	Enter epochs 1–1000, image size 64–2048 (a multiple of 32), and batch size 1–128.
 WpfTrainingWorkspace.EnvironmentUnknown	학습 환경을 확인하세요.	Check the training environment.
@@ -3366,7 +3444,7 @@ WpfTrainingWorkspace.SelectedModels	{0}개 모델 선택	Selected models: {0}
 WpfTrainingWorkspace.PickOne	학습할 모델을 선택하세요.	Select models to train.
 WpfTrainingWorkspace.StartModels	학습 시작 · {0}개 모델	Start training · Models: {0}
 WpfTrainingWorkspace.RemainingModels	진행·대기 모델 {0}개	Running or waiting models: {0}
-WpfTrainingWorkspace.EpochProgress	에폭 {0} / {1}	{0} / {1} epochs
+WpfTrainingWorkspace.EpochProgress	Epoch {0} / {1}	{0} / {1} epochs
 WpfTrainingWorkspace.QueueFinished	대기열 종료	Queue finished
 WpfTrainingWorkspace.StartUnavailable	학습을 시작할 수 없습니다. 입력과 실행 환경 상태를 확인하세요.	Unable to start training. Check the inputs and runtime status.
 WpfTrainingWorkspace.Canceled	학습 대기열을 취소했습니다.	Training queue canceled.
@@ -3457,18 +3535,18 @@ ShellKeys.Group.Tools	라벨링 도구	Labeling tools
 ShellKeys.Group.Objects	객체·클래스	Objects and classes
 ShellKeys.Group.SaveMove	저장·이동	Save and navigate
 ShellKeys.Group.Ai	자동 라벨	Auto labeling
-ShellKeys.Group.Anomaly	이상 탐지	Anomaly detection
+ShellKeys.Group.Anomaly	Anomaly Detection	Anomaly detection
 ShellKeys.Group.Global	전체	Global
 ShellKeys.Select	선택·이동	Select and move
-ShellKeys.Box	박스	Box
-ShellKeys.Polygon	폴리곤	Polygon
-ShellKeys.BrushEraser	브러시 / 지우개	Brush / eraser
-ShellKeys.SmartMask	스마트 마스크	Smart Mask
-ShellKeys.Pan	화면 이동	Pan the view
+ShellKeys.Box	Box	Box
+ShellKeys.Polygon	Polygon	Polygon
+ShellKeys.BrushEraser	Brush / Eraser	Brush / eraser
+ShellKeys.SmartMask	Smart Mask	Smart Mask
+ShellKeys.Pan	Pan	Pan the view
 ShellKeys.Class	클래스 선택 (선택 객체는 클래스 변경)	Select class (change the selected object’s class)
 ShellKeys.ClassCatalog	클래스 관리	Class catalog
 ShellKeys.Delete	선택 객체 삭제	Delete selected object
-ShellKeys.ImportPrevious	이전 이미지 라벨 가져오기	Import previous image labels
+ShellKeys.ImportPrevious	이전 좌표로 복사	Copy original position
 ShellKeys.Duplicate	선택 객체 복제	Duplicate selected object
 ShellKeys.NoObject	객체 없음 표시	Mark no object
 ShellKeys.Save	저장	Save
@@ -3494,7 +3572,7 @@ ShellSettings.Close	닫기	Close
 WpfDatasetSetup.AdvancedButton	추가 설정	More settings
 ShellSettings.Actions	설정 메뉴	Settings actions
 ShellImport.Bundle	레시피 묶음(.ovlrecipe)	Recipe bundles (.ovlrecipe)
-ShellKeys.BrushSize	브러시 크기	Brush size
+ShellKeys.BrushSize	Brush Size	Brush size
 ShellKeys.Objects	다음/이전 객체	Next / previous object
 ShellKeys.CopyPaste	라벨 복사 / 붙여넣기	Copy / paste labels
 ShellKeys.Fit	화면 맞춤	Fit view
@@ -3505,11 +3583,11 @@ ShellClipboard.Copied	라벨을 복사했습니다. 붙여넣기 전에는 라�
 ShellClipboard.Incompatible	현재 레시피·작업·이미지 크기에 맞는 라벨을 다시 복사하세요.	Copy a label compatible with the current recipe, task and image dimensions.
 ShellClipboard.Paste	라벨 붙여넣기	Paste label
 ShellClipboard.Pasted	라벨을 붙여넣었습니다. 저장하기 전에는 파일이 바뀌지 않습니다.	Label pasted. Files change only after saving.
-WpfShell.Stage.Dataset.CompactText	데이터셋	Data
-WpfShell.Stage.Labeling.CompactText	라벨링	Label
-WpfShell.Stage.Training.CompactText	학습	Training
-WpfShell.Stage.Comparison.CompactText	모델 비교	Compare
-WpfShell.Stage.Inference.CompactText	추론	Infer
+WpfShell.Stage.Dataset.CompactText	Dataset	Data
+WpfShell.Stage.Labeling.CompactText	Labeling	Label
+WpfShell.Stage.Training.CompactText	Training	Training
+WpfShell.Stage.Comparison.CompactText	Model Comparison	Compare
+WpfShell.Stage.Inference.CompactText	Inference	Infer
 WpfComparisonWorkspace.EmptyTitle	아직 비교할 모델이 없습니다	No models to compare yet
 WpfComparisonWorkspace.EmptyDescription	학습 단계에서 모델을 하나 이상 학습하면 여기에서 같은 테스트 이미지로 비교합니다.	Train at least one model in the Training stage, then compare models here with the same test images.
 WpfComparisonWorkspace.OpenTraining	학습 시작하기	Start training
@@ -3526,15 +3604,16 @@ WpfAnomalyGrid.Prediction.Summary	{0} · 클래스 {1} · 신뢰도 {2}	{0} · C
 WpfDatasetHealth.Issue.SegmentationPositiveSamples	{0} 분할의 이상(NG) 마스크 이미지가 {1}장으로 적습니다. YOLOv8 SEG 학습 결과를 신뢰하기 전에 NG 마스크 표본을 추가하세요.	{0} split has only {1} positive (NG) mask image(s). Add more NG mask examples before trusting YOLOv8 SEG training.
 WpfDatasetHealth.Issue.SegmentationBackgroundBalance	{0} 분할에 정상/배경(OK) 이미지 {1}장과 이상(NG) 마스크 이미지 {2}장이 있습니다. 학습 전 OK/NG 균형을 확인하세요.	{0} split has {1} normal/background (OK) image(s) and only {2} positive (NG) mask image(s). Check the OK/NG balance before training.
 WpfDatasetHealth.Issue.SegmentationTestPositiveSamples	{0} 분할의 이상(NG) 마스크 이미지가 {1}장으로 적습니다. 최종 YOLOv8 SEG 모델 비교 전에 독립적인 NG 마스크 표본을 추가하세요.	{0} split has only {1} positive (NG) mask image(s). Add more held-out NG mask examples before final YOLOv8 SEG model comparison.
-WpfObjectReview.QualityReview.Title	라벨 검수	Label review
-WpfObjectReview.QualityReview.Unreviewed	검수 대기	Awaiting review
-WpfObjectReview.QualityReview.NeedsFix	반려	Rejected
-WpfObjectReview.QualityReview.Reviewed	검수 완료	Reviewed
+WpfObjectReview.QualityReview.Title	Label Review	Label review
+WpfObjectReview.QualityReview.Unreviewed	Pending Review	Awaiting review
+WpfObjectReview.QualityReview.NeedsFix	Rejected	Rejected
+WpfObjectReview.QualityReview.Reviewed	Reviewed	Reviewed
 WpfObjectReview.QualityReview.Note	반려 사유	Rejection reason
 WpfObjectReview.QualityReview.Note.ToolTip	반려 사유를 입력하고 반려를 누르면 함께 저장됩니다.	Enter a rejection reason, then choose Reject to save it.
-WpfObjectReview.QualityReview.Report	라벨 검수 보고서	Label review report
+WpfObjectReview.QualityReview.Report	Label Review 보고서	Label review report
 WpfObjectReview.QualityReview.Report.ToolTip	레시피 폴더에 label-quality-review.md로 저장합니다.	Save label-quality-review.md in the recipe folder.
 WpfObjectReview.MaskQuality.Analyze	마스크 점검 표시	Show mask checks
+WpfObjectReview.MaskQuality.SmallArea	작은 영역	Small area
 WpfObjectReview.MaskQuality.SmallArea.ToolTip	작은 연결 영역 최대 면적(px). 0이면 표시하지 않습니다.	Maximum small connected-component area (px). Set 0 to hide markers.
 WpfObjectReview.MaskQuality.Hole	구멍	Hole
 WpfObjectReview.MaskQuality.HoleArea.ToolTip	구멍 최대 면적(px). 0이면 표시하지 않습니다.	Maximum hole area (px). Set 0 to hide markers.
@@ -3592,8 +3671,8 @@ WpfObjectReview.Segmentation.Overlap.PreviewSummary	영향 {0}개({1}) · 제거
 WpfObjectReview.Segmentation.Scissors.Hint	폴리곤 모서리를 선택해 이미지 경계 경로를 미리보기합니다.	Select a polygon edge to preview a path along the image boundary.
 WpfObjectReview.Segmentation.Overlap.Hint	위쪽 객체와 겹치는 뒤쪽 형상을 분석한 후 확인해 제거합니다.	Analyze underlying shapes that overlap the front object, then confirm their removal.
 WpfTrainingWorkspace.TrainingTab	학습 조건	Training conditions
-WpfTrainingWorkspace.RuntimeTab	실행 환경	Runtime environment
-WpfTrainingWorkspace.InspectionTab	추론·검사 조건	Inference / inspection
+WpfTrainingWorkspace.RuntimeTab	Runtime	Runtime environment
+WpfTrainingWorkspace.InspectionTab	Inference·검사 조건	Inference / inspection
 WpfTrainingWorkspace.RecipeScope	현재 레시피 설정:	Current recipe settings:
 WpfModelSettings.SettingsSummaryTitleText	현재 적용 모델 설정	Applied model settings
 WpfModelSettings.SettingsSummaryActionText	‘레시피에 저장 및 적용’을 눌러 편집한 설정을 사용하세요. 그 전에는 현재 적용 설정을 사용합니다.	Choose “Save and apply to recipe” to use the edited settings. The current applied settings remain in use until then.
@@ -3620,7 +3699,7 @@ WpfModelSettings.MaxCandidates	최대 후보 수	Maximum suggestions
 WpfModelSettings.InferenceSize	추론 이미지 크기	Inference image size (px)
 WpfModelSettings.AutoStart	실행할 때 통신 프로그램 자동 시작	Start the communication process automatically
 WpfModelSettings.Timeout	응답 제한 시간 (초)	Response timeout (s)
-WpfModelSettings.Confidence	최소 신뢰도	Minimum confidence
+WpfModelSettings.Confidence	Confidence	Minimum confidence
 WpfModelSettings.ImageRoot	이미지	Image folder
 WpfModelSettings.ClientScript	통신 스크립트	Communication script
 WpfModelSettings.ProjectRoot	실행 환경 폴더	Runtime folder
@@ -3840,7 +3919,7 @@ WpfModelDetails.Validation.209	YOLO TCP 클라이언트 스크립트를 찾을 �
 WpfModelDetails.CatalogHeader	모델별 지원 안내	Model support details
 WpfModelDetails.Task	작업	Task
 WpfModelDetails.Data	데이터	Data
-WpfModelDetails.Runtime	실행 환경	Runtime
+WpfModelDetails.Runtime	Runtime	Runtime
 WpfModelDetails.Evidence	확인 사항	Checks
 WpfModelDetails.Next	다음 작업	Next action
 WpfModelDetails.CatalogBoundary	레시피의 작업·데이터 설정에 맞는 모델과 실행 환경을 사용하세요.	Use a model and runtime that match the recipe task and dataset settings.
@@ -3865,8 +3944,8 @@ WpfModelDetails.Action.234	선택한 실행 환경의 패키지 제거를 시작
 WpfModelDetails.InitialActionHint	실행할 모델을 선택하면 다음 작업을 여기에 보여줍니다.	Select a model to see the next action here.
 WpfModelDetails.InitialResultSummary	실행 기록 없음	No runs recorded
 WpfModelDetails.InitialResultDetail	패키지를 설치하거나 제거하면 결과가 여기에 표시됩니다.	Install or remove a package to see the result here.
-WpfDatasetWorkspace.SplitSettings.Open	분할 설정…	Split settings…
-WpfDatasetWorkspace.SplitSettings.Title	분할 설정	Split settings
+WpfDatasetWorkspace.SplitSettings.Open	Split 설정…	Split settings…
+WpfDatasetWorkspace.SplitSettings.Title	Split 설정	Split settings
 WpfDatasetWorkspace.SplitSettings.TrainPercent	학습 %	Training %
 WpfDatasetWorkspace.SplitSettings.ValidPercent	검증 %	Validation %
 WpfDatasetWorkspace.SplitSettings.TestPercent	테스트 %	Test %
@@ -3888,7 +3967,7 @@ WpfComparisonWorkspace.RuleUnconfigured	기준 미설정	Rule not configured
 WpfComparisonWorkspace.RuleSaved	저장됨	Saved
 WpfComparisonWorkspace.RuleUnsaved	저장 안 됨	Unsaved
 WpfComparisonWorkspace.RuleStale	모델 또는 데이터 변경. 다시 평가하세요.	Model or data changed. Evaluate again.
-WpfComparisonWorkspace.RuleConfidence	신뢰도 임계값 (공통)	Common confidence threshold
+WpfComparisonWorkspace.RuleConfidence	Confidence Threshold	Common confidence threshold
 WpfComparisonWorkspace.RuleMinimumSize	최소 크기 (px, 짧은 변)	Minimum short side (px)
 WpfComparisonWorkspace.RuleMinimumCount	결함이 몇 개 이상이면 NG	Defect count for NG
 WpfComparisonWorkspace.RuleClassConfidence	클래스 신뢰도 (비우면 공통)	Class confidence (blank uses common)
@@ -3925,6 +4004,8 @@ WpfCandidate.Batch.RowCount	후보 {0}	AI {0}
 WpfCandidate.Batch.Sort	이미지 정렬	Image order
 WpfCandidate.Batch.SortDisagreement	모델 의견이 다른 순	Most model disagreement first
 WpfCandidate.Batch.SortFile	파일 순	File order
+WpfCandidate.Batch.RecommendUnavailable	현재 모델로 점수를 계산한 미완료 학습 이미지가 없습니다.	No unfinished training images have scores from the current model.
+WpfCandidate.Batch.SortRecommended	추천 순	Priority
 WpfCandidate.Batch.SortUncertain	신뢰도 낮은 순	Lowest confidence first
 WpfLabelSuspicion.Dismiss	의심 아님	Not suspicious
 WpfLabelSuspicion.Filter	라벨 오류 의심	Possible label errors
@@ -3965,6 +4046,10 @@ WpfComparisonWorkspace.RuleExtraCurveUnavailable	과검률 (OK→NG) · 평가 �
 WpfComparisonWorkspace.RuleRateUnavailable	평가 불가	Unavailable
 WpfComparisonWorkspace.RuleCurrentThreshold	현재 기준	Current threshold
 WpfComparisonWorkspace.RuleThresholdHint	검증으로 기준을 정합니다. 점선은 미검 0인 최대 임계값입니다. 임계값을 올리면 과검이 줄고 미검이 늘어납니다.	Choose the threshold using validation. The dashed line marks the highest threshold with zero misses. Raising the threshold reduces false positives and increases misses.
+WpfComparisonWorkspace.RuleValidationMissImageShort	검증 미검	Validation miss
+WpfComparisonWorkspace.RuleValidationExtraImageShort	검증 과검	Validation extra
+WpfComparisonWorkspace.RuleTestMissImageShort	테스트 미검	Test miss
+WpfComparisonWorkspace.RuleTestExtraImageShort	테스트 과검	Test extra
 WpfComparisonWorkspace.RuleValidationMissImage	검증 미검 · {0}	Validation miss · {0}
 WpfComparisonWorkspace.RuleValidationExtraImage	검증 과검 · {0}	Validation extra · {0}
 WpfComparisonWorkspace.RuleTestMissImage	테스트 미검 · {0}	Test miss · {0}
@@ -3986,6 +4071,7 @@ WpfCandidate.Batch.SelectNormal	정상 후보 {0}장 선택	Select {0} normal ca
 WpfCandidate.Batch.SelectAbnormal	이상 후보 {0}장 선택	Select {0} abnormal candidates
 WpfLabelSuspicion.Queue.Unavailable	라벨 점검 불가	Cannot check labels
 WpfInference.Run.SourceChanged	추론 중 모델 또는 이미지가 변경되어 결과를 적용하지 않았습니다.	The model or image changed during inference; the result was not applied.
+WpfLabelSuspicion.Fix.Missing	라벨 추가	Add label
 WpfLabelSuspicion.Fix.Position	모델 위치로	Use model position
 WpfLabelSuspicion.Fix.Class	'{0}'으로	Use '{0}'
 WpfLabelSuspicion.Fix.Unnecessary	라벨 선택	Select label
@@ -4062,12 +4148,12 @@ WpfLabeling.Text.AnnotationSaveStatePresentationService.3	현재 이미지의 �
 WpfLabeling.Text.AnnotationSaveStatePresentationService.4	객체 없음으로 저장됐습니다. 새 라벨을 만들면 저장 안 됨으로 표시합니다.	Saved as No objects. Creating new labels marks the image as unsaved.
 WpfLabeling.Text.AnnotationSaveStatePresentationService.5	라벨 파일을 읽지 못해 원본을 그대로 두었습니다. 복구를 실행하기 전에는 저장할 수 없습니다.	The label file could not be read, so the original was kept. Recover it before saving.
 WpfLabeling.Text.AnnotationSaveStatePresentationService.6	손상된 라벨 파일은 일부만 불러오지 않으며 복구를 실행하기 전에는 덮어쓰지 않습니다.	Corrupt label files are not partially loaded. Run recovery before overwriting them.
-WpfLabeling.Text.AnnotationToolCapabilityService.1	스마트 마스크	Smart Mask
+WpfLabeling.Text.AnnotationToolCapabilityService.1	Smart Mask	Smart Mask
 WpfLabeling.Text.AnnotationToolCapabilityService.2	스마트 마스크 후보를 만들고 경계를 보정할 수 있습니다.	Create Smart Mask suggestions and correct their boundaries.
-WpfLabeling.Text.AnnotationToolCapabilityService.3	실행 취소	Undo
-WpfLabeling.Text.AnnotationToolCapabilityService.4	다시 실행	Redo
+WpfLabeling.Text.AnnotationToolCapabilityService.3	Undo	Undo
+WpfLabeling.Text.AnnotationToolCapabilityService.4	Redo	Redo
 WpfLabeling.Text.AnnotationToolCapabilityService.5	실행 취소한 편집을 다시 실행합니다.	Redo an edit that was undone.
-WpfLabeling.Text.SmartMaskPresentationWorkflowService.1	스마트 마스크	Smart Mask
+WpfLabeling.Text.SmartMaskPresentationWorkflowService.1	Smart Mask	Smart Mask
 WpfLabeling.Text.SmartMaskPresentationWorkflowService.2	선택한 폴리곤 또는 박스에서 스마트 마스크 후보를 계산합니다.	Generate a Smart Mask suggestion from the selected polygon or box.
 WpfLabeling.Text.SmartMaskPresentationWorkflowService.3	선택한 폴리곤 또는 결함 둘레의 박스에서 스마트 마스크 후보를 만듭니다.	Create a Smart Mask suggestion from the selected polygon or a box around the defect.
 WpfLabeling.Text.WpfCanvasPanelViewModel.1	현재 캔버스가 저장 라벨 편집인지 AI 후보 확인인지 표시합니다.	Shows whether the canvas is editing saved labels or checking AI suggestions.
@@ -4156,7 +4242,7 @@ WpfLabeling.AnnotationPersistenceAdapter.NoObjectsMetadata	객체 없음 메타�
 WpfLabeling.WpfImageQueuePanelViewModel.FallbackSummary	저장 {0} / 추론 {1}	Saved labels: {0} / Inference: {1}
 WpfLabeling.WpfImageQueuePanelViewModel.SavedDetail	저장 {0} / 추론 {1}. 다음 미완료 이미지로 이동하세요.	Saved labels: {0} / Inference: {1}. Open the next unfinished image.
 WpfLabeling.Canvas.SmartMaskSetupHint	스마트 마스크 모델 경로와 로컬 모델 설정을 확인합니다.	Check the Smart Mask model path and local model settings.
-WpfLabeling.WpfImageQueuePresenter.Rejected	반려	Rejected
+WpfLabeling.WpfImageQueuePresenter.Rejected	Rejected	Rejected
 WpfLabeling.WpfImageQueuePresenter.Running	추론 중	Running inference
 WpfLabeling.WpfImageQueuePresenter.RejectedSummary	반려: 라벨 {0}	Rejected: labels {0}
 WpfLabeling.WpfImageQueuePresenter.SuggestionsToCheck	AI 후보 {0}개 확인 필요	AI suggestions to check: {0}
@@ -4270,7 +4356,7 @@ WpfComparison.Text.ModelComparisonReviewService.NormalExtrasHigh	현재 신뢰�
 WpfComparison.Text.ModelComparisonReviewService.NormalExtrasHighValues	신뢰도 {4}에서 정상 이미지 {1}장 중 {0}장에 AI 후보가 있습니다({2}, 최대 {3}). 정상 학습 이미지를 추가하거나 모델 설정을 바꾼 뒤 다시 비교하세요.	At confidence {4}, AI suggestions occur in {0} of {1} normal images ({2}, maximum {3}). Add normal training images or adjust model settings, then compare again.
 WpfComparison.Text.ModelComparisonReviewService.CheckMore	모델 비교 결과를 확인한 뒤 검사 모델 지정을 결정하세요.	Check the comparison results before deciding which inspection model to set.
 WpfComparison.Text.ModelComparisonReviewService.SuggestionCounts	신뢰도별 AI 후보:	AI suggestions by confidence:
-WpfComparison.Text.ModelComparisonReviewService.TestSplit	테스트	Test
+WpfComparison.Text.ModelComparisonReviewService.TestSplit	Test	Test
 WpfComparison.Text.ModelComparisonReviewService.TrainedComparison	학습 모델 비교	Trained model comparison
 WpfComparison.Text.WpfCandidateReviewPanelViewModel.SectionTitle	학습 모델 비교	Trained model comparison
 WpfComparison.Text.WpfCandidateReviewPanelViewModel.SectionDetail	학습 모델을 현재 검사 모델과 비교하고 검사 모델 지정 여부를 결정하세요.	Compare the trained model with the current inspection model and decide which model to set.
@@ -4363,7 +4449,7 @@ WpfComparison.Text.ModelComparisonWorkflowService.ExamplesNeeded	검사 모델 �
 WpfComparison.Text.ModelComparisonWorkflowService.Failed	모델 비교 실패: {0}	Model comparison failed: {0}
 WpfComparison.Text.ModelComparisonWorkflowService.PurposeError	YOLO 엔진 비교에는 객체 탐지 데이터셋이 필요합니다.	YOLO engine comparison requires an object detection dataset.
 WpfComparison.Text.ModelComparisonWorkflowService.ValidationBasis	검증 (학습 성능 참고용)	Validation (training performance reference)
-WpfComparison.Text.ModelComparisonWorkflowService.TestBasis	테스트	Test
+WpfComparison.Text.ModelComparisonWorkflowService.TestBasis	Test	Test
 WpfComparison.Text.ModelComparisonWorkflowService.AnalysisUnavailable	분석 불가:	Analysis unavailable:
 WpfComparison.Text.ModelComparisonWorkflowService.EngineReady	엔진 비교: 준비 필요	Engine comparison: preparation needed
 WpfComparison.Text.ModelComparisonWorkflowService.EngineRunning	엔진 비교 중	Comparing engines
@@ -4496,7 +4582,7 @@ WpfEnvironment.Initial.Status	점검 전	Not checked yet
 WpfEnvironment.Initial.Detail	앱과 모델 실행 환경을 읽기 전용으로 점검합니다.	Check the app and model runtimes with read-only checks.
 WpfLearningWorkflow.TrainingComparison.Term.TestLabels	테스트 라벨	test labels
 WpfLearningWorkflow.TrainingComparison.Term.TestImages	테스트 이미지	test images
-WpfLearningWorkflow.TrainingComparison.Term.TestSplit	테스트	test
+WpfLearningWorkflow.TrainingComparison.Term.TestSplit	Test	test
 WpfLearningWorkflow.TrainingComparison.Term.NotInspectionDecision	검사 모델 지정 판단에 사용하지 않음	not for the inspection model decision
 WpfLearningWorkflow.TrainingComparison.Term.NoTrainedModel	학습 모델 없음	No trained model
 WpfLearningWorkflow.TrainingComparison.Term.NewTrainedModel	새 학습 모델	New trained model
@@ -4533,7 +4619,7 @@ WpfLearningWorkflow.TrainingComparison.Term.CheckWord	확인	check
 WpfLearningWorkflow.TrainingModelLifecycle.Term.InspectionModelPending	검사 모델 지정 대기	pending inspection model
 WpfLearningWorkflow.TrainingModelLifecycle.Term.NewTrainedModel	새 학습 모델	new trained model
 WpfLearningWorkflow.TrainingModelLifecycle.Term.InspectionAssignment	검사 모델 지정	inspection model assignment
-WpfLearningWorkflow.TrainingModelLifecycle.Term.Runtime	실행 환경	runtime
+WpfLearningWorkflow.TrainingModelLifecycle.Term.Runtime	Runtime	runtime
 WpfLearningWorkflow.TrainingModelLifecycle.Term.SettingsNeedSaving	설정 저장 안 됨	settings unsaved
 WpfLearningWorkflow.TrainingModelLifecycle.Term.RuntimeCheckNeeded	실행 환경 확인 필요	runtime check needed
 WpfLearningWorkflow.TrainingModelLifecycle.Term.InferenceOnly	현재 이미지 추론 가능 / 학습 미지원	current-image inference ready / training unavailable
@@ -4553,7 +4639,7 @@ WpfLearningWorkflow.Remediation.ExcludedReference	제외한 기준 이미지 {0}
 WpfLearningWorkflow.Remediation.NoExcludedReference	제외한 기준 이미지 없음	No excluded reference images
 WpfLearningWorkflow.Remediation.Unresolved	 / 확인할 항목 {0}건	 / Items to check: {0}
 WpfLearningWorkflow.AnnotationHistory.RedoAvailable	다시 실행 가능	Redo available
-WpfLearningWorkflow.LabelingChecklist.Inference	추론	Inference
+WpfLearningWorkflow.LabelingChecklist.Inference	Inference	Inference
 WpfLearningWorkflow.LabelingChecklist.CheckResults	결과 확인	Check results
 WpfLearningWorkflow.LabelingChecklist.CheckAiSuggestions	AI 후보 확인	Check AI suggestions
 WpfLearningWorkflow.TrainingModelLifecycle.Runtime.NotInstalled	실행 환경 미설치	Runtime environment not installed
@@ -5000,9 +5086,9 @@ WpfTraining.Remaining.TrainingProgressPresentationService.FailedAction	다음: �
 WpfTraining.Remaining.TrainingProgressPresentationService.FailureNoDetail	Python 모델 통신 프로세스가 실패 상태를 보냈지만 상세 메시지를 제공하지 않았습니다.	The Python communication process reported failure without a detailed message.
 WpfTraining.Remaining.TrainingProgressPresentationService.CausePrefix	원인:	Cause:
 WpfTraining.Remaining.TrainingProgressPresentationService.ProgressState	학습 {0}	Training {0}
-WpfTraining.Remaining.TrainingProgressPresentationService.ProgressWeight	학습 가중치 {0}	Training weights {0}
-WpfTraining.Remaining.TrainingProgressPresentationService.EpochPair	에폭 {0}/{1}	Epoch {0}/{1}
-WpfTraining.Remaining.TrainingProgressPresentationService.EpochSingle	에폭 {0}	Epoch {0}
+WpfTraining.Remaining.TrainingProgressPresentationService.ProgressWeight	Weights {0}	Training weights {0}
+WpfTraining.Remaining.TrainingProgressPresentationService.EpochPair	Epoch {0}/{1}	Epoch {0}/{1}
+WpfTraining.Remaining.TrainingProgressPresentationService.EpochSingle	Epoch {0}	Epoch {0}
 WpfTraining.Remaining.TrainingProgressPresentationService.State.239	상태 미확인	Status unknown
 WpfTraining.Remaining.TrainingProgressPresentationService.State.240	대기	idle
 WpfTraining.Remaining.TrainingProgressPresentationService.State.241	시작 중	Starting
@@ -5014,8 +5100,8 @@ WpfTraining.Remaining.TrainingProgressPresentationService.State.246	실패	Faile
 WpfTraining.Remaining.TrainingProgressPresentationService.State.247	오류	Error
 WpfTraining.Remaining.TrainingProgressPresentationService.Message.257	학습 가중치 준비 필요: 모델 가중치 파일을 캐시에 추가하거나 직접 다운로드를 승인하세요.	Training weights need preparation: add model weight files to the cache or explicitly approve the download.
 WpfTraining.Remaining.TrainingProgressPresentationService.Message.263	학습 실패: CPU를 사용한다면 현재 학습 설정이 너무 클 수 있습니다. 필요 시 yolov5s / 이미지 320 / 배치 4로 낮춰 다시 시도하세요.	Training failed: if using a CPU, the current training settings may be too large. If needed, retry with yolov5s / image 320 / batch 4.
-WpfTraining.Remaining.TrainingProgressPresentationService.Message.268	에폭	Epoch
-WpfTraining.Remaining.TrainingProgressPresentationService.Message.269	에폭 갱신	Epoch update
+WpfTraining.Remaining.TrainingProgressPresentationService.Message.268	Epoch	Epoch
+WpfTraining.Remaining.TrainingProgressPresentationService.Message.269	Epoch 갱신	Epoch update
 WpfTraining.Remaining.TrainingProgressPresentationService.Message.270	학습 요청을 접수했습니다.	The training request was accepted.
 WpfTraining.Remaining.TrainingProgressPresentationService.Message.271	모델 통신 프로세스 시작	Communication process started
 WpfTraining.Remaining.TrainingProgressPresentationService.Message.272	학습 완료	Training completed
@@ -5178,17 +5264,18 @@ WpfClose.ActiveWork.ExternalDataset	외부 YOLO 데이터셋 확인	Checking an 
 WpfClose.ActiveWork.ExternalEvaluation	외부 평가 데이터 대조	Checking external evaluation data
 WpfClose.ActiveWork.Training	모델 학습	Model training
 WpfClose.ActiveWork.Environment	모델 실행 환경 설정	Configuring the model runtime environment
-WpfClose.ActiveWork.Comparison	모델 비교	Model comparison
+WpfClose.ActiveWork.Comparison	Model Comparison	Model comparison
 WpfClose.ActiveWork.AnomalyEvaluation	이상 탐지 평가	Anomaly detection evaluation
 WpfCrashRecovery.RecoveryBoundary	AI 후보를 확정하거나 라벨 파일을 저장하지 않습니다. 확인 후 라벨 저장을 눌러야 합니다.	AI suggestions are not accepted and label files are not saved. Check the draft, then choose Save labels.
-WpfCrashRecovery.Failure.Message	원본 이미지 또는 현재 레시피 상태를 확인한 뒤 다시 시작하세요.	Check the source image or current recipe state, then restart.
+WpfCrashRecovery.Failure.Message	다음 실행 때 다시 복구할 수 있습니다. 초안은 생성 후 7일간 보관됩니다.	You can retry recovery at the next launch. Drafts are kept for 7 days from creation.
 WpfCrashRecovery.Title	비정상 종료 편집 복구	Recover edits after an unexpected shutdown
-WpfCrashRecovery.Message	저장되지 않은 현재 이미지 편집 초안을 발견했습니다.	An unsaved edit draft was found for the current image.
+WpfCrashRecovery.Message	미저장 초안이 있습니다. 생성 후 7일이 지나거나 새 초안이 저장되면 복구할 수 없습니다.	An unsaved draft is available. It expires 7 days after creation or when a new draft replaces it.
 WpfCrashRecovery.RestoreBoundary	복구하면 화면의 미저장 편집 상태로만 돌아옵니다.	Restoring returns only to the unsaved edits on screen.
 WpfCrashRecovery.Restore	편집 복구	Restore edits
+WpfCrashRecovery.Later	나중에	Later
 WpfCrashRecovery.Discard	초안 삭제	Delete draft
 WpfCrashRecovery.Failure.Title	편집 초안을 복구하지 못했습니다	Could not restore the edit draft
-WpfCrashRecovery.Failure.Detail	이 창을 닫으면 복구 초안 삭제를 시도합니다. 저장된 라벨 파일은 그대로입니다.	Closing this dialog attempts to delete the recovery draft. Saved label files stay unchanged.
+WpfCrashRecovery.Failure.Detail	원본 이미지를 확인한 뒤 다시 실행하세요. 새 초안이 저장되면 이전 초안을 대체합니다. 저장된 라벨은 그대로입니다.	Check the source image before restarting. A new draft replaces this one. Saved labels are unchanged.
 WpfCrashRecovery.DraftDetails	레시피: {0}{6}이미지: {1}{6}초안 시각: {2}{6}편집 사유: {3}{6}객체: 박스 {4}개, 세그멘테이션 {5}개{6}{6}	Recipe: {0}{6}Image: {1}{6}Draft time: {2}{6}Edit reason: {3}{6}Objects: Boxes: {4}, Segments: {5}{6}{6}
 WpfArchive.Status.SelectRecipe	내보낼 레시피를 먼저 선택하세요.	Select a recipe to export first.
 WpfArchive.Status.SettingsMissing	저장된 레시피 설정이 없습니다. 설정 저장 후 다시 시도하세요.	There are no saved recipe settings. Save settings, then try again.
@@ -5292,6 +5379,7 @@ ApplicationClose.CloseWithoutSavingChoice	미확정 AI 후보를 저장하지 �
 ApplicationClose.StopWorkAndClose	작업 중지 후 종료	Stop work and close
 ApplicationClose.CloseWithoutSaving	저장하지 않고 종료	Close without saving
 WpfInference.Run.StaleNotApplied	추론 결과가 현재 이미지와 달라 반영하지 않았습니다.	The inference result was not applied because it does not match the current image.
+WpfCrashRecovery.DeferredLog	복구 초안을 읽지 못해 다음 실행 때 다시 확인합니다. {0}	Recovery deferred until the next launch. {0}
 WpfCrashRecovery.StartWithoutDraft	복구 초안을 사용하지 않고 시작합니다.	Starting without using the recovery draft.
 ApplicationClose.UnsavedLabelsMessage	현재 이미지의 라벨 편집이 아직 파일에 저장되지 않았습니다.	The label edits for the current image have not been saved to a file.
 ApplicationClose.ActiveWorkStops	진행 중인 작업 {0}개는 창이 닫힐 때 중지됩니다.	Tasks to stop when the window closes: {0}.
@@ -5378,7 +5466,7 @@ WpfTrainingSettings.Cancel	취소	Cancel
 WpfTrainingSettings.Save	설정 저장	Save settings
 WpfInference.Workspace.NotRunHint	아직 이 이미지를 추론하지 않았습니다. 위에서 추론 실행을 누르세요.	This image has not been inferred yet. Select Run inference above.
 WpfInference.Workspace.Images	이미지	Images
-WpfInference.Workspace.ResultBoundary	추론 결과는 라벨이 아닙니다. 라벨링에서 확정하고 저장해야 정답이 됩니다.	Inference results are not labels. Confirm and save them in Labeling to create ground truth.
+WpfInference.Workspace.ResultBoundary	Labeling · 현재 이미지의 AI 후보 전송\nCSV · 전체 목록의 추론 결과 저장\n다시 열면 확정·저장한 라벨만 복원됩니다.	Labeling · Send suggestions for this image\nCSV · Export results for the full list\nReopening a recipe restores only labels you confirmed and saved.
 WpfAnomalyLabeling.Mode	판정	Decision
 WpfAnomalyLabeling.RunCandidate	검사 모델로 판정 후보 만들기	Create decision candidates with the inspection model
 WpfAnomalyLabeling.CandidateHelp	미완료 전체는 왼쪽 목록의 'AI 후보 일괄'. AI 후보는 참고용이며 판정은 직접 누르거나 Enter로 따릅니다.	Use Batch AI candidates in the left list for all incomplete images. AI candidates are references; choose a decision yourself or press Enter to follow one.
@@ -5422,9 +5510,9 @@ WpfDatasetVersion.CurrentInput	현재 데이터 · 이미지 {0:N0}장	Current d
 WpfDatasetVersion.IdentityDetails	식별 정보	Identity details
 WpfModelRegistry.RunTimeUnknown	기록 시각 없음	No recorded time
 WpfModelRegistry.RecordedTime	기록 {0}	Recorded {0}
-WpfDatasetInterchange.Split.train	학습	Training
-WpfDatasetInterchange.Split.valid	검증	Validation
-WpfDatasetInterchange.Split.test	테스트	Test
+WpfDatasetInterchange.Split.train	Train	Training
+WpfDatasetInterchange.Split.valid	Val	Validation
+WpfDatasetInterchange.Split.test	Test	Test
 WpfIntegrationReview.ProtectedAfterSave	결과 처리 중에는 저장된 라벨 검수 내용을 변경할 수 없습니다.	Saved label review contents cannot change while the result is being processed.
 WpfIntegrationReview.RecoveryUnavailable	현재 작업 상태에서는 저장된 라벨 검수를 열 수 없습니다.	The current operation prevents opening a saved label review.
 WpfIntegrationReview.RecoverAction	저장된 라벨 검수 복구	Restore saved label review
@@ -5448,3 +5536,190 @@ WpfIntegrationReview.PrepareFailed	라벨 검수 준비에 실패했습니다. {
 WpfIntegrationReview.LoadFailed	라벨 검수 이미지를 열 수 없습니다. {0}	Could not open the label review image. {0}
 WpfIntegrationReview.CancelFailed	라벨 검수를 취소할 수 없습니다. {0}	Could not cancel the label review. {0}
 WpfIntegrationReview.SaveTargetFailed	라벨 검수 저장 대상을 확인할 수 없습니다. {0}	Could not verify the label review save destination. {0}
+WpfImageShape.Open	Shapes	Shapes
+WpfImageShape.Title	2D 형상	2D Shapes
+WpfImageShape.OpenFailed	형상 열기 실패	Could not open shapes
+WpfImageShape.Class	Class	Class
+WpfImageShape.Objects	객체 목록	Objects
+WpfImageShape.OBB	회전 상자	OBB
+WpfImageShape.Keypoints	키포인트	Keypoints
+WpfImageShape.Diameter	지름	Diameter
+WpfImageShape.Direction	방향	Direction
+WpfImageShape.Polyline	폴리라인	Polyline
+WpfImageShape.Point	점	Point
+WpfImageShape.State	상태	State
+WpfImageShape.Visible	Visible	Visible
+WpfImageShape.Occluded	Occluded	Occluded
+WpfImageShape.Absent	Absent	Absent
+WpfImageShape.Width	Width	Width
+WpfImageShape.Height	Height	Height
+WpfImageShape.Angle	Angle	Angle
+WpfImageShape.Finish	완료	Finish
+WpfPointCloud.Title	Point Cloud	Point Cloud
+WpfPointCloud.List	목록	List
+WpfPointCloud.Tools	도구	Tools
+WpfPointCloud.Grow	Region Grow	Region Grow
+WpfPointCloud.Method	선택 방식	Selection method
+WpfPointCloud.RegionGrow	Region Grow	Region Grow
+WpfPointCloud.PointSam	Point-SAM	Point-SAM
+WpfPointCloud.LocalCompare	국소 비교	Local comparison
+WpfPointCloud.LocalLock	범위 고정	Lock ROI
+WpfPointCloud.LocalPrevious	이전 범위	Prior ROI
+WpfPointCloud.GridSnap	Grid Snap	Grid Snap
+WpfPointCloud.GridZoom	확대 필요	Zoom in
+WpfPointCloud.GridFrontRequired	정면 보기 필요	Front view required
+WpfPointCloud.GridFront	정면	Front
+WpfPointCloud.GridIrregular	불규칙 점군	Irregular grid
+WpfPointCloud.GridMissing	결측	Missing points
+WpfPointCloud.LocalFull	전체	Full
+WpfPointCloud.LocalRegion	국소	Local
+WpfPointCloud.LocalDiff	차이	Diff
+WpfPointCloud.LocalNeedsRegion	범위 지정	Drag region
+WpfPointCloud.LocalNeedsPrompt	포함점 필요	Inclusion point needed
+WpfPointCloud.LocalTooFew	유효 점 부족 (최소 1,024점)	Min. 1,024 points
+WpfPointCloud.LocalClickOutside	범위 밖 클릭	Prompt outside region
+WpfPointCloud.LocalBoundary	경계 접촉 {0}점	Boundary contact {0}
+WpfPointCloud.LocalCommon	공통	Common
+WpfPointCloud.LocalFullOnly	전체에만	Full only
+WpfPointCloud.LocalOnly	국소에만	Local only
+WpfPointCloud.LocalPoints	{0}점	{0}
+WpfPointCloud.Computing	계산 중	Computing
+WpfPointCloud.Retried	재추론	Retried
+WpfPointCloud.Conflict	조건 불일치	Prompt conflict
+WpfPointCloud.RunFailed	실행 실패	Run failed
+WpfPointCloud.GrowRadius	반경	Radius
+WpfPointCloud.GrowHops	최대 단계	Max hops
+WpfPointCloud.GrowPositive	포함점	Include
+WpfPointCloud.GrowNegative	제외점	Exclude
+WpfPointCloud.GrowUndo	한 점 취소	Undo point
+WpfPointCloud.GrowAmbiguous	동일 깊이 중첩 ·	Depth tie ·
+WpfPointCloud.GrowEmpty	선택 가능한 점 없음	No selectable point
+WpfPointCloud.GrowZoom	확대	Zoom
+WpfPointCloud.GrowCounts	현재 {0}점 → 적용 {1}점	Current {0} pts → Apply {1} pts
+WpfPointCloud.GrowPending	현재 {0}점 → 적용 —	Current {0} pts → Apply —
+WpfPointCloud.GrowApply	선택 교체	Replace
+WpfPointCloud.GrowCancel	취소	Cancel
+WpfPointCloud.Depth	깊이 (%)	Depth (%)
+WpfPointCloud.Reset	초기화	Reset
+WpfPointCloud.Up	위쪽 축	Up axis
+WpfPointCloud.FrontAxis	앞면	Front
+WpfPointCloud.FitBox	상자 맞춤	Fit box
+WpfPointCloud.AxisError	축 확인	Check axes
+WpfPointCloud.BoxError	상자 계산 불가	Box fit failed
+WpfPointCloud.Fitting	계산 중	Calculating
+WpfPointCloud.Center	중심	Center
+WpfPointCloud.Dimension	치수	Size
+WpfPointCloud.Raw	raw	raw
+WpfPointCloud.Changes	변경점	Changes
+WpfPointCloud.Added	추가	Added
+WpfPointCloud.Removed	제외	Removed
+WpfPointCloud.Reclassified	재분류	Reclassified
+WpfPointCloud.Add	추가	Add
+WpfPointCloud.ReassignCounts	신규 {0}점 · 유지 {1}점 · 재분류 {2}점	New {0} pts · Kept {1} pts · Reclassified {2} pts
+WpfPointCloud.NewOnly	미지정만 추가	Add unlabeled
+WpfPointCloud.Reclassify	재분류 포함	Reclassify
+WpfPointCloud.Remove	제외	Remove
+WpfPointCloud.Undo	Undo	Undo
+WpfPointCloud.Redo	Redo	Redo
+WpfPointCloud.Applying	적용 중	Applying
+WpfPointCloud.Undoing	실행 취소 중	Undoing
+WpfPointCloud.Redoing	다시 실행 중	Redoing
+WpfPointCloud.CancelBatch	취소 Esc	Cancel Esc
+WpfPointCloud.Select	Select	Select
+WpfPointCloud.Open	PLY / PCD	PLY / PCD
+WpfPointCloud.Brush	Brush	Brush
+WpfPointCloud.Lasso	Lasso	Lasso
+WpfPointCloud.Front	Front	Front
+WpfPointCloud.Through	Through	Through
+WpfPointCloud.ReadOnly	Read Only	Read Only
+WpfPointCloud.One	선택 {0}점	Selected {0}
+WpfPointCloud.Many	선택 {0}점	Selected {0}
+WpfPointCloud.Unsaved	점군 미저장	Cloud unsaved
+WpfPointCloud.RecipeMismatch	레시피 불일치 · {0}	Recipe mismatch · {0}
+WpfPointCloud.NoArea	영역 없음	No area
+WpfPointCloud.SelectionKept	영역 없음 · 이전 선택 유지	No area · Selection kept
+WpfPointCloud.OpenFailed	Point Cloud 열기 실패	Point Cloud failed to open
+WpfAnalysis.Title	분석	Analyze
+WpfAnalysis.Reference	기준면	Datum
+WpfAnalysis.Plane	평면	Plane
+WpfAnalysis.Median	국소 중앙값	Local median
+WpfAnalysis.Raised	돌출	Raised
+WpfAnalysis.Depressed	함몰	Depressed
+WpfAnalysis.Threshold	높이차	Height Δ
+WpfAnalysis.Minimum	최소 셀	Min cells
+WpfAnalysis.Connectivity	연결	Connect
+WpfAnalysis.Calculate	계산	Calculate
+WpfAnalysis.Candidate	후보	Candidate
+WpfAnalysis.Busy	계산 중	Calculating
+WpfAnalysis.Deferred	기준면 계산 불가	Reference unavailable
+WpfAnalysis.Empty	후보 없음	No candidate
+WpfAnalysis.Failed	계산 실패	Calculation failed
+WpfAnalysis.Area	면적	Area
+WpfAnalysis.Height	최대 높이	Max height
+WpfAnalysis.Depth	최대 깊이	Max depth
+WpfAnalysis.Volume	부피	Volume
+WpfAnalysis.Missing	결측률	Missing
+WpfAnalysis.Length	길이	Length
+WpfRejection.Previous	직전 작업	Previous
+WpfRejection.Reject	반려	Reject
+WpfRejection.Title	반려 사유	Rejection reason
+WpfRejection.Select	선택	Select
+WpfRejection.MissingMask	Mask 누락	Missing mask
+WpfRejection.ExcessMask	Mask 과다	Excess mask
+WpfRejection.WrongDefect	결함 분류	Wrong defect class
+WpfRejection.BadSource	원본 불량	Invalid source
+WpfRejection.Other	기타	Other
+WpfRejection.Status	반려 · {0}	Rejected · {0}
+WpfRejection.Failed	반려 실패	Rejection failed
+WpfRejection.PreviousHint	직전 작업 (Ctrl+←)	Previous (Ctrl+←)
+WpfRejection.ConfirmHint	확정 (Ctrl+Enter)	Confirm (Ctrl+Enter)
+WpfRejection.SkipHint	건너뛰기 (Ctrl+→)	Skip (Ctrl+→)
+WpfRejection.RejectHint	반려 (Ctrl+R)	Reject (Ctrl+R)
+WpfRejection.SaveHint	저장 (Ctrl+S)	Save (Ctrl+S)
+WpfC3D.Title	3D Mask Editor	3D Mask Editor
+WpfC3D.ListTitle	3D Mask	3D Mask
+WpfC3D.Open	열기	Open
+WpfC3D.Height	Height Map	Height Map
+WpfC3D.HeightLayer	Height	Height
+WpfC3D.ThreeD	3D	3D
+WpfC3D.Split	Split	Split
+WpfC3D.Gray	Gray	Gray
+WpfC3D.Edges	Edges	Edges
+WpfC3D.Top	Top	Top
+WpfC3D.ISO	ISO	ISO
+WpfC3D.Fit	Fit	Fit
+WpfC3D.ViewerFailed	3D Viewer 열기 실패	3D Viewer failed to open
+WpfC3D.Profile	Profile	Profile
+WpfC3D.X	X	X
+WpfC3D.Y	Y	Y
+WpfC3D.Shading	Shading	Shading
+WpfC3D.Slope	Slope	Slope
+WpfC3D.Curvature	Curvature	Curvature
+WpfC3D.InvalidPercent	Invalid Z (%)	Invalid Z (%)
+WpfC3D.Auto	Auto	Auto
+WpfC3D.Min	Min	Min
+WpfC3D.Max	Max	Max
+WpfC3D.Invalid	Invalid Z	Invalid Z
+WpfC3D.Candidate	Mask	Mask
+WpfC3D.Changes	Mask Diff	Mask Diff
+WpfC3D.SingleCell	1×1	1×1
+WpfC3D.CandidateCount	{0} cells	{0} cells
+WpfC3D.CandidateCountOne	{0} cell	{0} cell
+WpfC3D.HeightGrid	3D 높이 격자	3D height grid
+WpfC3D.ZoomOut	축소	Zoom out
+WpfC3D.ZoomIn	확대	Zoom in
+WpfC3D.ConfirmDiscard	변경 사항을 버리시겠습니까?	Discard changes?
+WpfC3D.Discard	버리기	Discard
+WpfC3D.OpenFailed	3D 데이터 열기 실패	Failed to open 3D data
+WpfC3D.Defect	결함	Defect
+WpfC3D.Select	Select	Select
+WpfC3D.NoBook	Label Book 미설정	Label Book not set
+WpfC3D.NoActiveDefect	활성 결함 없음	No active defects
+WpfC3D.Confirm	확정	Confirm
+WpfC3D.Skip	건너뛰기	Skip
+WpfC3D.Save	저장	Save
+WpfC3D.Unsaved	저장 안 됨	Unsaved
+WpfC3D.Confirmed	확정 · 미저장	Confirmed · Unsaved
+WpfC3D.Saving	저장 중	Saving
+WpfC3D.SaveFailed	저장 실패	Save failed
+WpfC3D.Saved	저장됨	Saved

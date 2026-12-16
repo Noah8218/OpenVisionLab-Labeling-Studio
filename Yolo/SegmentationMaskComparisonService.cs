@@ -24,7 +24,7 @@ namespace MvcVisionSystem.Yolo
                 result.Errors.Add("Segmentation mask comparison request is missing.");
                 return result;
             }
-            if (request.ComponentIouThreshold <= 0.0D || request.ComponentIouThreshold > 1.0D)
+            if (!double.IsFinite(request.ComponentIouThreshold) || request.ComponentIouThreshold <= 0.0D || request.ComponentIouThreshold > 1.0D)
             {
                 result.Errors.Add("Segmentation component IoU threshold must be greater than zero and at most one.");
                 return result;
@@ -61,6 +61,7 @@ namespace MvcVisionSystem.Yolo
             result.SourceDataTreeSha256 = datasetManifest.SourceDataTreeSha256;
             result.ClassContractSha256 = datasetManifest.ClassContractSha256;
             result.Split = split;
+            result.ComponentIouThreshold = request.ComponentIouThreshold;
             var expectedByImageSha = expectedImages.ToDictionary(item => item.ImageSha256, StringComparer.OrdinalIgnoreCase);
             ValidatedPredictionRun baseline = LoadPredictionRun(
                 request.BaselinePredictionManifestPath,
@@ -102,14 +103,14 @@ namespace MvcVisionSystem.Yolo
                     ReadPredictionMask(baseline, expected, datasetManifest.Classes.Count, result.Errors),
                     expected.ImageWidth,
                     expected.ImageHeight,
-                    baselineMetrics,
+                    result.Baseline, baselineMetrics,
                     request.ComponentIouThreshold);
                 EvaluatePredictionMask(
                     groundTruth,
                     ReadPredictionMask(candidate, expected, datasetManifest.Classes.Count, result.Errors),
                     expected.ImageWidth,
                     expected.ImageHeight,
-                    candidateMetrics,
+                    result.Candidate, candidateMetrics,
                     request.ComponentIouThreshold);
                 if (result.Errors.Count > 0)
                 {
@@ -342,9 +343,15 @@ namespace MvcVisionSystem.Yolo
             byte[] prediction,
             int width,
             int height,
+            SegmentationPredictionRunSummary summary,
             IReadOnlyList<MetricAccumulator> metrics,
             double componentIouThreshold)
         {
+            if (prediction.Length == 0)
+                return; // ReadPredictionMask has already recorded the validation error.
+
+            RecordImage(summary, groundTruth, prediction);
+
             for (int classIndex = 1; classIndex <= metrics.Count; classIndex++)
             {
                 MetricAccumulator metric = metrics[classIndex - 1];
@@ -367,6 +374,16 @@ namespace MvcVisionSystem.Yolo
                 }
                 AddComponentMetrics(groundTruth, prediction, width, height, (byte)classIndex, componentIouThreshold, metric);
             }
+        }
+
+        internal static void RecordImage(SegmentationPredictionRunSummary summary, byte[] groundTruth, byte[] prediction)
+        {
+            bool actualDefect = groundTruth.Any(value => value != 0);
+            bool predictedDefect = prediction.Any(value => value != 0);
+            if (actualDefect && predictedDefect) summary.TruePositiveImages++;
+            else if (actualDefect) summary.FalseNegativeImages++;
+            else if (predictedDefect) summary.FalsePositiveImages++;
+            else summary.TrueNegativeImages++;
         }
 
         private static void AddComponentMetrics(
@@ -402,6 +419,20 @@ namespace MvcVisionSystem.Yolo
                     candidates.Add(new ComponentMatch(actualId, predictedId, iou));
                 }
             }
+            int matches = CountComponentMatches(candidates);
+            metric.TruePositiveComponents += matches;
+            metric.FalseNegativeComponents += actual.Areas.Count - 1 - matches;
+            metric.FalsePositiveComponents += predicted.Areas.Count - 1 - matches;
+        }
+
+        internal static int CountComponentMatches(IEnumerable<ComponentMatch> candidates) => MatchedComponentIds(candidates).Count;
+
+        internal static IReadOnlySet<int> MatchedComponentIds(IEnumerable<ComponentMatch> candidates) =>
+            MatchedComponentIds(candidates, out _);
+
+        internal static IReadOnlySet<int> MatchedComponentIds(IEnumerable<ComponentMatch> candidates,
+            out IReadOnlySet<int> predictedIds)
+        {
             var usedActual = new HashSet<int>();
             var usedPredicted = new HashSet<int>();
             foreach (ComponentMatch match in candidates
@@ -409,13 +440,13 @@ namespace MvcVisionSystem.Yolo
                 .ThenBy(item => item.ActualId)
                 .ThenBy(item => item.PredictedId))
             {
-                if (usedActual.Add(match.ActualId) && usedPredicted.Add(match.PredictedId))
-                {
-                    metric.TruePositiveComponents++;
-                }
+                if (usedActual.Contains(match.ActualId) || usedPredicted.Contains(match.PredictedId))
+                    continue;
+                usedActual.Add(match.ActualId);
+                usedPredicted.Add(match.PredictedId);
             }
-            metric.FalseNegativeComponents += actual.Areas.Count - 1 - usedActual.Count;
-            metric.FalsePositiveComponents += predicted.Areas.Count - 1 - usedPredicted.Count;
+            predictedIds = usedPredicted;
+            return usedActual;
         }
 
         private static ComponentMap BuildComponentMap(byte[] values, int width, int height, byte classIndex)
@@ -657,7 +688,7 @@ namespace MvcVisionSystem.Yolo
             public List<int> Areas { get; }
         }
 
-        private readonly struct ComponentMatch
+        internal readonly struct ComponentMatch
         {
             public ComponentMatch(int actualId, int predictedId, double iou)
             {

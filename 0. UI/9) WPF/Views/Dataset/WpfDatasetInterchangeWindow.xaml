@@ -356,6 +356,24 @@
                             </TextBlock>
                             <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="150" Margin="0,12,0,0" Visibility="{Binding RequiresLossWarningConfirmation, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <StackPanel>
+                                    <Grid Margin="0,0,0,8" Visibility="{Binding HasLossTargets, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="DatasetInterchangeLossTargets" ItemsSource="{Binding LossTargets}"
+                                                  SelectedItem="{Binding SelectedLossTarget, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
+                                                  Style="{StaticResource RecipeComboBoxStyle}" MinHeight="30" Height="Auto" FontSize="12" Padding="8,5"
+                                                  AutomationProperties.Name="{Binding [WpfDatasetInterchange.LossTarget.Label], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                                  ToolTip="{Binding SelectedLossTarget.DisplayText}">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding DisplayText}" FontSize="12" TextWrapping="Wrap" MaxWidth="390"
+                                                               ToolTip="{Binding DisplayText}" AutomationProperties.Name="{Binding DisplayText}" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <ui:Button x:Name="DatasetInterchangeOpenLossTarget" Grid.Column="1" Margin="8,0,0,0" Padding="10,5" MinHeight="30"
+                                                Style="{StaticResource InterchangeButtonStyle}" Command="{Binding OpenLossTargetCommand}" VerticalAlignment="Center"
+                                                Content="{Binding [WpfDatasetInterchange.LossTarget.Open], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                                    </Grid>
                                     <CheckBox x:Name="DatasetInterchangeLossConfirmationCheckBox" IsChecked="{Binding ConfirmLossyExport, Mode=TwoWay}" Foreground="{DynamicResource RecipeTextBrush}" Style="{StaticResource InterchangeLossConfirmationStyle}"
                                               AutomationProperties.AutomationId="DatasetInterchangeLossConfirmationCheckBox" AutomationProperties.Name="{Binding LossWarningConfirmationText}">
                                         <TextBlock Text="{Binding LossWarningConfirmationText}" TextWrapping="Wrap" />

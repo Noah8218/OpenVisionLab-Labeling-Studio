@@ -14,7 +14,13 @@
         <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <TextBlock x:Name="DatasetStatusText" AutomationProperties.AutomationId="DatasetStatusText" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,0,16,0">
-                <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource StatusTextStyle}"><Setter Property="Text" Value="{Binding DatasetStatusText}" /><Style.Triggers><DataTrigger Binding="{Binding DataContext.ShellViewModel.IsRecipeLibraryVisible, RelativeSource={RelativeSource AncestorType=DockPanel}}" Value="True"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfRecipeStart.SelectPrompt], RelativeSource={RelativeSource AncestorType=DockPanel}}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource StatusTextStyle}"><Setter Property="Text" Value="{Binding DatasetStatusText}" /><Style.Triggers><DataTrigger Binding="{Binding DataContext.ShellViewModel.IsRecipeLibraryVisible, RelativeSource={RelativeSource AncestorType=DockPanel}}" Value="True"><Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfRecipeStart.SelectPrompt], RelativeSource={RelativeSource AncestorType=DockPanel}}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding DataContext.C3DReviewViewModel.IsActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                        <Setter Property="Text" Value="{Binding DataContext.C3DReviewViewModel.Session.StatusText, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <Setter Property="Foreground" Value="{DynamicResource RecipeMutedTextBrush}" />
+                        <Setter Property="AutomationProperties.LiveSetting" Value="Polite" />
+                    </DataTrigger>
+                </Style.Triggers></Style></TextBlock.Style>
             </TextBlock>
             <TextBlock x:Name="PythonStatusText" Grid.Column="1" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}">
                 <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource StatusTextStyle}"><Setter Property="Text" Value="{Binding PythonStatusText}" /><Setter Property="MaxWidth" Value="180" /><Setter Property="Margin" Value="0,0,16,0" /><Style.Triggers>

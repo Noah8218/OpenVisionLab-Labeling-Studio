@@ -76,7 +76,7 @@ namespace MvcVisionSystem
                 PythonModelSettings trialSettings = context.CreateTrialModelSettings?.Invoke(selectedModel);
                 if (trialSettings == null)
                 {
-                    context.AppendLog?.Invoke(OpenVisionLanguageService.T("WpfInference.Model.TrialUnavailable"));
+                    context.AppendLog?.Invoke(TrialUnavailableText(selectedModel));
                     return;
                 }
 
@@ -215,14 +215,12 @@ namespace MvcVisionSystem
             context.SetPythonStatus?.Invoke(context.BatchDetectionProgressService.BuildCandidateCompletionPythonStatus(summary.Canceled, summary.FailedImages, summary.FailureSummary));
             if (run.CompletedCount > 0 && !summary.Canceled && string.IsNullOrWhiteSpace(summary.FailureSummary))
             {
-                viewModel?.SetSelectedFilter(WpfImageQueueFilter.Unlabeled);
-                viewModel?.SelectCandidateSort(ImageQueueSort.Uncertain);
-                context.RefreshQueueView?.Invoke();
-                if (context.HasUnsavedCandidateEditorChanges?.Invoke() != true)
+                if (viewModel?.IsRecommendationMode != true)
                 {
-                    WpfImageQueueItem first = GetVisibleQueueItems().FirstOrDefault(item => queue.Contains(item) && item.CandidateUncertainty.HasValue);
-                    if (first != null) ShowBatchDetectionImage(first);
+                    viewModel?.SetSelectedFilter(WpfImageQueueFilter.Unlabeled);
+                    viewModel?.SelectCandidateSort(ImageQueueSort.Uncertain);
                 }
+                context.RefreshQueueView?.Invoke();
             }
             context.CandidateBatchCompleted?.Invoke(summary);
         }
@@ -254,6 +252,7 @@ namespace MvcVisionSystem
             try
             {
                 RefreshCandidateCommandState();
+                WpfImageQueuePanelViewModel viewModel = context.ImageQueueViewModelProvider?.Invoke();
                 if (context.CandidateLabelingStageProvider?.Invoke() != true) return;
                 InferenceResultReviewService cache = context.InferenceResultReviewServiceProvider?.Invoke();
                 string scope = context.CandidateRecipeIdentityProvider?.Invoke();
@@ -267,7 +266,8 @@ namespace MvcVisionSystem
                 bool relevantModel = cache != null && !string.IsNullOrWhiteSpace(modelIdentity) && !string.IsNullOrWhiteSpace(artifact);
                 if (relevantModel) cache.SelectModel(settings);
                 if (verifyContent && relevantModel && cache.ResultPaths.Count > 0) relevantModel = ArtifactMatches(settings, artifact);
-                bool hasTrainedModel = !string.IsNullOrWhiteSpace(context.CandidateTrainingRunIdentityProvider?.Invoke());
+                string trainingRunIdentity = context.CandidateTrainingRunIdentityProvider?.Invoke();
+                bool hasTrainedModel = !string.IsNullOrWhiteSpace(trainingRunIdentity);
                 double? threshold = verifyContent ? context.CandidateSavedAnomalyThresholdProvider?.Invoke(artifact) : null;
                 WpfImageQueueItem[] rows = context.QueueItemsProvider().Where(item => item != null).ToArray();
                 string activePath = context.ActiveImagePathProvider?.Invoke();
@@ -289,8 +289,15 @@ namespace MvcVisionSystem
                     if (transferRelevant && IsActiveImagePath(item.ImagePath)
                         && string.Equals(activeTransfer.Result.Source.ImagePath, item.ImagePath, StringComparison.OrdinalIgnoreCase))
                         item.SessionCandidateCount = context.CandidateReviewState.PendingCount;
+                    string candidateIdentity = hasTrainedModel && entry?.Result?.HasCompletePredictions == true
+                        && string.Equals(entry.TrainingRunIdentity, trainingRunIdentity, StringComparison.Ordinal)
+                        ? entry.ImageIdentity : string.Empty;
                     if (!hasTrainedModel || entry?.Result == null) item.CandidateUncertainty = null;
-                    else if (verifyImage) item.CandidateUncertainty = GetCandidateUncertainty(entry.Result, threshold);
+                    else if (verifyImage || (!string.IsNullOrEmpty(candidateIdentity)
+                        && !string.Equals(item.CandidateContentIdentity, candidateIdentity, StringComparison.OrdinalIgnoreCase)
+                        && entry.Result.CaptureAnomalyScore == null))
+                        item.CandidateUncertainty = GetCandidateUncertainty(entry.Result, threshold);
+                    item.CandidateContentIdentity = candidateIdentity;
                     if (verifyImage && refreshDisagreement) item.ModelDisagreement = LabelSuspicionReviewService.GetDisagreement(context.CandidatePredictionsProvider?.Invoke(item.ImagePath));
                     else if (scopeChanged || !relevantModel) item.ModelDisagreement = null;
                     if (item.HasAnomalyVerdict || entry == null) SetCandidateAnomalyRow(item, null, null);
@@ -308,11 +315,11 @@ namespace MvcVisionSystem
                 if (activeVerdictSaved || activeEntry == null) context.CandidateAnomalyRestored?.Invoke(null, null);
                 else if (verifyContent && (string.IsNullOrWhiteSpace(updatedImagePath) || string.Equals(updatedImagePath, activePath, StringComparison.OrdinalIgnoreCase)))
                     context.CandidateAnomalyRestored?.Invoke(activeEntry.Result, threshold);
-                WpfImageQueuePanelViewModel viewModel = context.ImageQueueViewModelProvider?.Invoke();
+                viewModel?.RefreshRecommendationsForDataset(rows, projectData?.ProjectSettings?.YoloDataset);
                 viewModel?.SetCandidateFilterCounts(rows.Count(item => item.SessionCandidateCount > 0 || item.ReviewState == YoloImageReviewState.Candidate), rows.Count(item => item.LabelSuspicionCount > 0));
                 viewModel?.SetCandidateSortAvailability(rows.Any(item => item.CandidateUncertainty.HasValue), rows.Any(item => item.ModelDisagreement.HasValue),
                     OpenVisionLanguageService.T("WpfCandidate.Batch.SortUnavailable"));
-                viewModel?.ApplyCandidateSort(context.QueueCollectionViewProvider?.Invoke());
+                viewModel?.ApplyCandidateSort(context.QueueCollectionViewProvider?.Invoke(), refresh: viewModel.IsRecommendationMode);
             }
             finally { isRefreshingCandidateQueueState = false; }
         }
@@ -685,7 +692,7 @@ namespace MvcVisionSystem
                 : null;
             if (isTrialModelRun && trialSettings == null)
             {
-                context.AppendLog?.Invoke(OpenVisionLanguageService.T("WpfInference.Model.TrialUnavailable"));
+                context.AppendLog?.Invoke(TrialUnavailableText(selectedModel));
                 return;
             }
 
@@ -840,6 +847,10 @@ namespace MvcVisionSystem
             PresentBatchDetectionCompletion(run, modelSourceText);
         }
 
+        private string TrialUnavailableText(WpfModelRegistryHistoryItem selectedModel)
+            => OpenVisionLanguageService.T(DetectionWorkflowAdapter.GetTrialUnavailableReasonKey(projectData?.ProjectSettings?.PythonModel, selectedModel)
+                ?? DetectionWorkflowAdapter.TrialUnavailableKey);
+
         internal Action CaptureBatchReviewStatusSave()
         {
             LabelingProjectData batchData = projectData;
@@ -928,7 +939,6 @@ namespace MvcVisionSystem
         internal Func<bool> CanGenerateCandidateBatch { get; init; }
         internal Func<bool> CandidateLabelingStageProvider { get; init; }
         internal Func<string> CandidateEvidenceOutputDirectoryProvider { get; init; }
-        internal Func<bool> HasUnsavedCandidateEditorChanges { get; init; }
         internal Func<WpfImageQueuePanelViewModel> ImageQueueViewModelProvider { get; init; }
         internal Func<ICollectionView> QueueCollectionViewProvider { get; init; }
         internal Func<string, double?> CandidateSavedAnomalyThresholdProvider { get; init; }

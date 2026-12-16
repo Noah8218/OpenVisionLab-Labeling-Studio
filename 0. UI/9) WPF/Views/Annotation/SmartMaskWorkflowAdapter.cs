@@ -4,15 +4,18 @@ using OpenVisionLab.ImageCanvas.Canvas;
 using OpenVisionLab.ImageCanvas.CanvasShapes;
 using OpenVisionLab.ImageCanvas.ViewModels;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
 namespace MvcVisionSystem
 {
+    internal sealed record SmartMaskDifference(int Step, int Version, byte[] Added, byte[] Removed,
+        int AddedCount, int RemovedCount);
+
     /// <summary>
     /// Owns the Smart Mask prompt and candidate workflow.
     /// Python execution and prompt-session state remain in their existing services;
@@ -25,15 +28,20 @@ namespace MvcVisionSystem
         private readonly MaskCandidateEditBufferService candidateEditBuffer = new MaskCandidateEditBufferService();
         private readonly MaskAnnotationService maskAnnotationService = new MaskAnnotationService();
         private readonly SmartMaskWorkflowAdapterContext context;
+        private SmartMaskDifference difference;
+        internal bool KeptPreviousMask { get; private set; }
         private bool isLatestGenerationLoopActive;
         private bool hasLatestGenerationPending;
         private long latestGenerationVersion;
         private Point? lastCandidateStrokePoint;
         private bool candidateStrokeActive;
+        private PolygonAnnotationService candidatePolygonDraft;
+        private bool candidateRedrawEdgeDraft;
+        private YoloWorkerSmokeCandidate candidatePolygonDraftOwner;
         private MaskRegionOperation candidateRegionOperation = MaskRegionOperation.Add;
         private bool candidateApplyToSelectedObject;
         private bool candidateReplaceSelectedObject;
-        private string selectedObjectPromptId = string.Empty;
+        private (string ObjectId, int ComponentIndex) selectedObjectPromptTarget;
 
         private static readonly TimeSpan LatestGenerationDebounce = TimeSpan.FromMilliseconds(180);
 
@@ -60,10 +68,14 @@ namespace MvcVisionSystem
             ArgumentNullException.ThrowIfNull(context.CandidateReviewState);
             ArgumentNullException.ThrowIfNull(context.ManualSegments);
             ArgumentNullException.ThrowIfNull(context.EnsureClassItem);
+            promptSession.SessionReset += workflowService.Cancel;
         }
 
         internal void StartCandidateGeneration()
-            => _ = RunLatestGenerationLoopAsync(debounceFirstRequest: false);
+        {
+            if (candidatePolygonDraft == null)
+                _ = RunLatestGenerationLoopAsync(debounceFirstRequest: false);
+        }
 
         internal void ActivateSmartMaskTool()
         {
@@ -114,6 +126,10 @@ namespace MvcVisionSystem
                     if (shouldDebounce)
                     {
                         await WaitForLatestGenerationDebounceAsync();
+                        if (!hasLatestGenerationPending || !promptSession.HasSession)
+                        {
+                            break;
+                        }
                     }
 
                     hasLatestGenerationPending = false;
@@ -141,11 +157,12 @@ namespace MvcVisionSystem
 
         internal async Task ExecuteCreateSmartMaskCandidateCommandAsync()
         {
-            if (IsApplicationCloseApproved || workflowService.IsRunning)
+            if (IsApplicationCloseApproved || workflowService.IsRunning || candidateStrokeActive || candidatePolygonDraft != null)
             {
                 return;
             }
 
+            KeptPreviousMask = false;
             bool isStartingSession = !promptSession.HasSession;
             bool isStartingFromSelectedObject = false;
             int selectedObjectPromptIndex = -1;
@@ -191,7 +208,7 @@ namespace MvcVisionSystem
                             ResolveClassId(className),
                             className);
                         isStartingFromSelectedObject = true;
-                        selectedObjectPromptId = selectedSegment.ObjectId ?? string.Empty;
+                        selectedObjectPromptTarget = (selectedSegment.ObjectId, selectedSegment.ComponentIndex);
                         candidateReplaceSelectedObject = true;
                         candidateApplyToSelectedObject = true;
                     }
@@ -206,6 +223,24 @@ namespace MvcVisionSystem
             }
 
             WpfSmartMaskPromptSnapshot snapshot = promptSession.Capture();
+            Size requestSize = ActiveImageSize;
+            if (!isStartingSession && !MatchesSmartMaskTarget())
+            {
+                return;
+            }
+
+            WpfSmartMaskPromptPoint localPoint = promptSession.GetLocalCorrectionPoint();
+            if (promptSession.UseLocalCorrection)
+            {
+                if (localPoint == null) return;
+                if (!IsCandidateEditAvailable() || !candidateEditBuffer.CanChangeLocalPoint(localPoint.Position, localPoint.Label == 1))
+                {
+                    KeepPreviousLocalMask(localPoint);
+                    RefreshSmartMaskCommandState();
+                    return;
+                }
+            }
+
             MobileSamBoxPromptRequest request = workflowService.BuildRequest(
                 Data.ProjectSettings?.PythonModel,
                 snapshot.ImagePath,
@@ -222,6 +257,7 @@ namespace MvcVisionSystem
                     ResetSmartMaskPromptSession();
                 }
 
+                KeepPreviousLocalMask(localPoint);
                 RefreshSmartMaskCommandState(error);
                 AppendLog("스마트 마스크 준비 실패: " + error);
                 return;
@@ -234,6 +270,8 @@ namespace MvcVisionSystem
 
             RefreshSmartMaskCommandState(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.Generating"));
             SetYoloCommandStatus("스마트 마스크 후보 생성 중...", isBusy: true);
+            YoloWorkerSmokeCandidate previousCandidate = GetSelectedSmartMaskCandidate();
+            var previousTarget = (candidateApplyToSelectedObject, candidateReplaceSelectedObject, selectedObjectPromptTarget);
             Task<SmartMaskWorkflowResult> workflowTask = workflowService.RunAsync(
                 new SmartMaskWorkflowRequest { Prompt = request });
             RefreshSmartMaskCommandState(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.Generating"));
@@ -246,12 +284,14 @@ namespace MvcVisionSystem
 
             if (!workflowResult.Started)
             {
+                KeepPreviousLocalMask(localPoint);
                 RefreshSmartMaskCommandState("스마트 마스크 후보 생성이 이미 실행 중이거나 종료된 상태입니다.");
                 return;
             }
 
             if (workflowResult.IsCanceled)
             {
+                KeepPreviousLocalMask(localPoint);
                 RefreshSmartMaskCommandState(OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Status.CancelGuide"));
                 SetYoloCommandStatus(OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Status.Canceled"), isBusy: false);
                 AppendLog(OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Log.Canceled"));
@@ -260,6 +300,7 @@ namespace MvcVisionSystem
 
             if (workflowResult.Error != null)
             {
+                KeepPreviousLocalMask(localPoint);
                 string workflowError = workflowResult.Error.Message;
                 RefreshSmartMaskCommandState(workflowError);
                 SetYoloCommandStatus(OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Status.FailedPrefix") + " " + workflowError, isBusy: false);
@@ -271,15 +312,31 @@ namespace MvcVisionSystem
             if (!promptSession.Matches(
                     snapshot,
                     ActiveImagePath,
-                    GetCurrentSmartMaskRecipeName()))
+                    GetCurrentSmartMaskRecipeName())
+                || requestSize != ActiveImageSize
+                || candidateStrokeActive || candidatePolygonDraft != null
+                || (!isStartingSession && (!MatchesSmartMaskTarget()
+                    || !ReferenceEquals(previousCandidate, GetSelectedSmartMaskCandidate())
+                    || previousTarget != (candidateApplyToSelectedObject, candidateReplaceSelectedObject, selectedObjectPromptTarget))))
             {
+                KeepPreviousLocalMask(localPoint);
                 RefreshSmartMaskCommandState("이미지, 레시피 또는 프롬프트가 변경되어 이전 결과를 적용하지 않았습니다.");
                 AppendLog("스마트 마스크 결과 무시: 실행 중 이미지, 레시피 또는 프롬프트가 변경되었습니다.");
                 return;
             }
 
-            if (result == null || !result.Succeeded || result.Candidate == null)
+            var candidate = result?.Candidate;
+            var alternative = snapshot.Points.Count > 0 ? result?.AlternativeCandidate : null;
+            bool validPrimary = TryRasterizePreview(candidate, out var previewSource, out byte[] previewMask);
+            if (result?.Succeeded != true || (!validPrimary && localPoint == null))
             {
+                if (isStartingSession)
+                {
+                    ResetSmartMaskPromptSession();
+                }
+
+                KeepPreviousLocalMask(localPoint);
+                KeptPreviousMask |= !isStartingSession && result?.ErrorCode == "EmptyMask" && IsCandidateEditAvailable();
                 string resultError = string.IsNullOrWhiteSpace(result?.Error)
                     ? OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.NoResult")
                     : result.Error;
@@ -287,6 +344,49 @@ namespace MvcVisionSystem
                 SetYoloCommandStatus(OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Status.FailedPrefix") + " " + resultError, isBusy: false);
                 AppendLog(OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Status.FailedPrefix") + " " + resultError);
                 return;
+            }
+
+            // Match both proposed masks against the same edited preview before changing review or history.
+            BitArray edit = null;
+            MaskCandidateEditBufferService.ManualEdits inheritedEdits = null;
+            if (!isStartingSession && IsCandidateEditAvailable())
+            {
+                edit = candidateEditBuffer.PackEdit();
+                inheritedEdits = candidateEditBuffer.CaptureManualEdits(edit);
+            }
+
+            byte[] localBaseline = null;
+            byte[] alternativeLocalBaseline = null;
+            bool validAlternative = TryRasterizePreview(alternative, out var alternateSource, out var alternateMask);
+            if (localPoint != null)
+            {
+                if (IsCandidateEditAvailable() && candidateEditBuffer.TryGetSnapshot(out var current))
+                {
+                    localBaseline = validPrimary ? BuildProtectedLocalCorrection(current, previewMask, localPoint, inheritedEdits) : null;
+                    alternativeLocalBaseline = validAlternative ? BuildProtectedLocalCorrection(current, alternateMask, localPoint, inheritedEdits) : null;
+                }
+                if (localBaseline == null)
+                {
+                    if (alternativeLocalBaseline == null)
+                    {
+                        KeepPreviousLocalMask(localPoint);
+                        RefreshSmartMaskCommandState();
+                        return;
+                    }
+
+                    candidate = alternative;
+                    previewSource = alternateSource;
+                    previewMask = alternateMask;
+                    localBaseline = alternativeLocalBaseline;
+                    alternativeLocalBaseline = null;
+                }
+                if (alternativeLocalBaseline == null || alternativeLocalBaseline.AsSpan().SequenceEqual(localBaseline))
+                    alternative = null;
+            }
+            else if (!validAlternative || !(inheritedEdits?.HasUnprotectedDifference(previewMask, alternateMask)
+                ?? !alternateMask.AsSpan().SequenceEqual(previewMask)))
+            {
+                alternative = null;
             }
 
             if (isStartingSession && !isStartingFromSelectedObject)
@@ -312,15 +412,13 @@ namespace MvcVisionSystem
             {
                 if (!TryGetSmartMaskStartingSegmentIndex(out int currentSelectedIndex)
                     || currentSelectedIndex != selectedObjectPromptIndex
-                    || !string.Equals(
-                        context.ManualSegments[currentSelectedIndex]?.ObjectId ?? string.Empty,
-                        selectedObjectPromptId,
-                        StringComparison.Ordinal))
+                    || context.ManualSegments[currentSelectedIndex]?.Bounds != promptBounds
+                    || !MatchesSelectedObjectPromptTarget(context.ManualSegments[currentSelectedIndex]))
                 {
                     promptSession.Reset();
                     candidateApplyToSelectedObject = false;
                     candidateReplaceSelectedObject = false;
-                    selectedObjectPromptId = string.Empty;
+                    selectedObjectPromptTarget = default;
                     RefreshSmartMaskCommandState("선택 객체가 변경되어 후보를 적용하지 않았습니다.");
                     AppendLog("스마트 마스크 결과 무시: 선택 객체가 변경되었습니다.");
                     return;
@@ -333,35 +431,25 @@ namespace MvcVisionSystem
                 RegisterAnnotationHistoryBeforeChange("스마트 마스크 후보 다시 생성", markDirty: false);
             }
 
-            // Keep the origin across CandidateReview refresh callbacks. Those callbacks
-            // can observe the pending candidate before the prompt session records it and
-            // would otherwise clear the selected-object replacement flags.
-            string selectedObjectOriginId = isStartingFromSelectedObject
-                ? selectedObjectPromptId
-                : string.Empty;
-
-            // Candidate Review owns the pending AI candidate. The session keeps only
-            // the initial/latest alternatives until the operator confirms or skips it.
+            if (!isStartingSession && IsCandidateEditAvailable())
+                promptSession.SaveCurrentEdit(requestSize, edit);
+            // Record the new step before review callbacks can reopen its edit buffer.
+            ResetSmartMaskCandidateEditBuffer(clearSelectedObjectOrigin: false);
+            promptSession.RecordCandidate(candidate, alternative, inheritedEdits,
+                localBaseline, alternative == null ? null : alternativeLocalBaseline, requestSize);
             bool keepSegmentationLabelingWorkflow =
                 Data.ProjectSettings?.DatasetPurpose == LabelingDatasetPurpose.Segmentation;
             if (isStartingFromSelectedObject || keepSegmentationLabelingWorkflow)
             {
                 context.ApplyDetectionCandidatesPreservingConfirmedInCurrentWorkflow?.Invoke(
-                    new[] { result.Candidate },
+                    new[] { candidate },
                     true);
             }
             else
             {
                 context.ApplyDetectionCandidatesPreservingConfirmed?.Invoke(
-                    new[] { result.Candidate },
+                    new[] { candidate },
                     true);
-            }
-            promptSession.RecordCandidate(result.Candidate);
-            if (isStartingFromSelectedObject)
-            {
-                candidateApplyToSelectedObject = true;
-                candidateReplaceSelectedObject = true;
-                selectedObjectPromptId = selectedObjectOriginId;
             }
             promptSession.SetInputMode(WpfSmartMaskPointInputMode.Positive);
             // Candidate point input is a labeling action in the reference workflow.
@@ -371,16 +459,52 @@ namespace MvcVisionSystem
             {
                 MainCanvasViewModel.IsImagePointInputMode = true;
             }
-            BeginCandidateEditSession(result.Candidate);
+            EnsureCandidateEditSession(candidate, previewSource, previewMask);
             RefreshPolygonOverlays();
             SetYoloCommandStatus(result.Summary + OpenVisionLab.OpenVisionLanguageService.T("WpfSmartMask.Status.Unaccepted"), isBusy: false);
             AppendLog($"{result.Summary} / {result.RuntimeSummary} / mask area {result.MaskArea}");
             RefreshSmartMaskCommandState("자동 후보가 부족할 때 보정 옵션에서 한 점을 추가하고 다시 생성해 비교하세요. 확정 전에는 저장되지 않습니다.");
         }
 
+        private static byte[] BuildProtectedLocalCorrection(MaskCandidateEditSnapshot current, byte[] proposal,
+            WpfSmartMaskPromptPoint point, MaskCandidateEditBufferService.ManualEdits inheritedEdits)
+        {
+            if (inheritedEdits != null)
+            {
+                proposal = (byte[])proposal.Clone();
+                inheritedEdits.Apply(proposal);
+            }
+            return MaskRegionAlgebraService.BuildLocalCorrection(
+                current.MaskData, proposal, current.MaskSize, point.Position, point.Label == 1);
+        }
+
+        private void KeepPreviousLocalMask(WpfSmartMaskPromptPoint point)
+        {
+            if (point == null || !promptSession.MatchesContext(ActiveImagePath, GetCurrentSmartMaskRecipeName())
+                || !promptSession.TryUndoLocalCorrectionPoint(point))
+                return;
+
+            KeptPreviousMask = IsCandidateEditAvailable();
+            RefreshPolygonOverlays();
+        }
+
+        internal void ExecuteSetSmartMaskLocalCorrection(bool local)
+        {
+            if (!IsCandidateEditAvailable() || !MatchesSmartMaskTarget() || !CanSetCorrectionScope())
+                return;
+            if (local && !promptSession.IsCorrectionAtCurrentPoints) return;
+
+            promptSession.SetLocalCorrection(local);
+            RefreshCorrectionHistory();
+        }
+
+        private bool CanSetCorrectionScope()
+            => !IsApplicationCloseApproved && !workflowService.IsRunning && !hasLatestGenerationPending
+                && !candidateStrokeActive && candidatePolygonDraft == null;
+
         internal void ExecuteSetSmartMaskPointModeCommand(WpfSmartMaskPointInputMode mode)
         {
-            if (!promptSession.HasSession || workflowService.IsRunning)
+            if (!MatchesSmartMaskTarget() || workflowService.IsRunning)
             {
                 return;
             }
@@ -404,38 +528,77 @@ namespace MvcVisionSystem
                     : "보정점 입력을 종료했습니다.");
         }
 
+        internal bool CanCancelSmartMaskGeneration
+            => workflowService.IsRunning || (promptSession.UseLocalCorrection && hasLatestGenerationPending);
+
         internal void ExecuteCancelSmartMaskGenerationCommand()
         {
-            if (!workflowService.IsRunning)
+            if (!CanCancelSmartMaskGeneration) return;
+
+            bool running = workflowService.IsRunning;
+            hasLatestGenerationPending = false;
+            if (promptSession.UseLocalCorrection)
             {
-                return;
+                KeepPreviousLocalMask(promptSession.GetLocalCorrectionPoint());
             }
 
-            workflowService.Cancel();
-            promptSession.InvalidatePendingGeneration();
-            RefreshSmartMaskCommandState("후보 생성을 취소하는 중입니다.");
+            if (running)
+            {
+                workflowService.Cancel();
+                promptSession.InvalidatePendingGeneration();
+                RefreshSmartMaskCommandState("후보 생성을 취소하는 중입니다.");
+            }
+            else
+            {
+                RefreshSmartMaskCommandState();
+            }
         }
 
         internal void ExecuteUndoSmartMaskPointCommand()
         {
+            if (IsApplicationCloseApproved || workflowService.IsRunning || candidateStrokeActive
+                || candidatePolygonDraft != null || !MatchesSmartMaskTarget())
+                return;
+            if (promptSession.GetLocalCorrectionPoint() is { } pendingPoint)
+            {
+                hasLatestGenerationPending = false;
+                KeepPreviousLocalMask(pendingPoint);
+                RefreshSmartMaskCommandState();
+                return;
+            }
+            int previous = promptSession.PreviousPointStep();
+            if (previous >= 0 && TrySelectSmartMaskCorrection(previous))
+            {
+                RefreshSelectedCorrection();
+                return;
+            }
+
             if (promptSession.UndoPoint())
             {
                 RefreshPolygonOverlays();
-                RefreshSmartMaskCommandState("마지막 보정점을 취소했습니다. 후보 다시 생성을 눌러 반영하세요.");
+                RefreshSmartMaskCommandState(promptSession.UseLocalCorrection ? string.Empty
+                    : "마지막 보정점을 취소했습니다. 후보 다시 생성을 눌러 반영하세요.");
             }
         }
 
         internal void ExecuteClearSmartMaskPointsCommand()
         {
-            if (promptSession.ClearPoints())
+            if (candidatePolygonDraft == null && MatchesSmartMaskTarget() && promptSession.ClearPoints())
             {
+                hasLatestGenerationPending = false;
+                if (promptSession.UseLocalCorrection && workflowService.IsRunning)
+                    workflowService.Cancel();
+
                 RefreshPolygonOverlays();
-                RefreshSmartMaskCommandState("모든 보정점을 지웠습니다. 후보 다시 생성을 눌러 반영하세요.");
+                RefreshSmartMaskCommandState(OpenVisionLab.OpenVisionLanguageService.T("WpfCanvas.SmartMask.Candidate.PointsCleared"));
             }
         }
 
         internal void ExecuteSetSmartMaskPolygonDetailCommand(WpfSmartMaskPolygonDetail detail)
         {
+            if (candidateApplyToSelectedObject && !MatchesSmartMaskTarget())
+                return;
+
             promptSession.SetPolygonDetail(detail);
             RefreshSmartMaskCommandState();
         }
@@ -460,9 +623,31 @@ namespace MvcVisionSystem
             SetYoloCommandStatus("스마트 마스크: 다음 객체 박스를 기다립니다.", isBusy: false);
         }
 
+        internal bool TryHandleSmartMaskConfirmation(int confirmableCandidateCount)
+        {
+            if (!CandidateReviewState.PendingCandidates.Any(promptSession.IsSelectedCandidate))
+                return false;
+
+            if (candidatePolygonDraft != null || HasStaleCandidateEditSize)
+                return true;
+
+            if (!candidateApplyToSelectedObject && !candidateStrokeActive && !promptSession.HasInheritedEdits
+                && !promptSession.HasLocalCorrection && !candidateEditBuffer.CanUndo && !candidateEditBuffer.CanRedo)
+                return false;
+
+            if (confirmableCandidateCount == 1 && GetSelectedSmartMaskCandidate() != null)
+            {
+                ExecuteApplySmartMaskCandidateCommand();
+            }
+
+            // An edited or object-bound candidate must use Smart Mask apply, even if it cannot be applied now.
+            return true;
+        }
+
         internal void ExecuteApplySmartMaskCandidateCommand()
         {
-            if (IsApplicationCloseApproved || workflowService.IsRunning || ActiveImageSize.IsEmpty)
+            if (IsApplicationCloseApproved || workflowService.IsRunning || candidatePolygonDraft != null
+                || ActiveImageSize.IsEmpty || HasStaleCandidateEditSize || !MatchesSmartMaskTarget())
             {
                 return;
             }
@@ -488,8 +673,9 @@ namespace MvcVisionSystem
             }
 
             CompleteSmartMaskCandidateStroke();
-            EnsureCandidateEditSession(candidate, source, sourceMask);
-            MaskCandidateEditSessionToken token = candidateEditBuffer.CaptureToken();
+            MaskCandidateEditSessionToken token = EnsureCandidateEditSession(candidate, source, sourceMask)
+                ? candidateEditBuffer.CaptureToken()
+                : null;
             if (token == null
                 || !candidateEditBuffer.TryBuildApplyResult(
                     token,
@@ -508,6 +694,7 @@ namespace MvcVisionSystem
             bool targetSelectedObject = candidateApplyToSelectedObject;
             bool replaceSelectedObject = targetSelectedObject && candidateReplaceSelectedObject;
             int selectedSegmentIndex = targetSelectedObject && TryGetEditableSelectedManualSegmentIndex(out int editableIndex)
+                && MatchesSelectedObjectPromptTarget(context.ManualSegments[editableIndex])
                 ? editableIndex
                 : -1;
             bool changedCanonical = false;
@@ -744,17 +931,20 @@ namespace MvcVisionSystem
 
         internal void ExecuteSelectSmartMaskCandidateVersionCommand(WpfSmartMaskCandidateVersion version)
         {
-            if (workflowService.IsRunning
-                || !CandidateReviewState.HasPendingCandidates
-                || !promptSession.TrySelectCandidate(version, out YoloWorkerSmokeCandidate candidate))
+            if (IsApplicationCloseApproved || workflowService.IsRunning || candidatePolygonDraft != null
+                || !MatchesSmartMaskTarget() || GetSelectedSmartMaskCandidate() == null)
+            {
+                return;
+            }
+
+            if (!promptSession.TrySelectCandidate(version, out YoloWorkerSmokeCandidate candidate,
+                    item => PrepareCorrectionPreview(item, version == WpfSmartMaskCandidateVersion.Initial ? 0 : promptSession.CorrectionCount - 1)))
             {
                 RefreshSmartMaskCommandState(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.NoComparison"));
                 return;
             }
 
-            CandidateReviewState.LoadPendingCandidates(new[] { candidate }, clearConfirmed: false);
-            BeginCandidateEditSession(candidate);
-            ApplyCanvasDisplayMode(WpfCanvasDisplayMode.InferenceOnly, redraw: false, logChange: false);
+            LoadSmartMaskCorrection(candidate);
             context.RefreshCandidateListWithPreferred?.Invoke(candidate);
             context.RefreshObjectList?.Invoke();
             RefreshPolygonOverlays();
@@ -766,12 +956,141 @@ namespace MvcVisionSystem
             RefreshSmartMaskCommandState($"{versionText} 후보를 보고 있습니다. 확정 후 따로 저장하세요.");
         }
 
+        internal void ExecuteNavigateSmartMaskCorrection(int delta)
+        {
+            if (delta is not (-1 or 1) || !TrySelectSmartMaskCorrection(promptSession.CorrectionIndex + delta)) return;
+            RefreshSelectedCorrection();
+        }
+
+        internal void ExecuteSelectSmartMaskCorrectionVariant(bool alternative)
+        {
+            if (IsApplicationCloseApproved || workflowService.IsRunning || candidateStrokeActive
+                || candidatePolygonDraft != null || !MatchesSmartMaskTarget() || !IsCandidateEditAvailable()
+                || !promptSession.TrySwitchVariant(alternative, out var candidate,
+                    item => PrepareCorrectionPreview(item, promptSession.CorrectionIndex, alternative)))
+                return;
+
+            LoadSmartMaskCorrection(candidate);
+            RefreshSelectedCorrection();
+        }
+
+        private void RefreshSelectedCorrection()
+        {
+            var candidate = GetSelectedSmartMaskCandidate();
+            context.RefreshCandidateListWithPreferred?.Invoke(candidate);
+            context.RefreshObjectList?.Invoke();
+            RefreshPolygonOverlays();
+            context.RefreshCanvasWorkflowContext?.Invoke();
+            RefreshSmartMaskCommandState();
+        }
+
+        internal bool TryGetCorrectionDifference(out byte[] added, out byte[] removed)
+        {
+            var change = GetCorrectionDifference();
+            added = change?.Added ?? Array.Empty<byte>();
+            removed = change?.Removed ?? Array.Empty<byte>();
+            return change != null;
+        }
+
+        internal SmartMaskDifference GetCorrectionDifference()
+        {
+            if (candidateStrokeActive || !IsCandidateEditAvailable() || !MatchesSmartMaskTarget()
+                || promptSession.PreviousCorrection is not { } previous)
+                return null;
+            if (difference != null && difference.Version == candidateEditBuffer.RenderVersion
+                && difference.Step == promptSession.CorrectionIndex)
+                return difference;
+            if (!TryRasterizePreview(previous, out _, out var baseline)
+                || !promptSession.ApplySavedEdit(promptSession.CorrectionIndex - 1, baseline, ActiveImageSize)
+                || !candidateEditBuffer.TryGetSnapshot(out var current)
+                || current.MaskSize != ActiveImageSize || current.MaskData.Length != baseline.Length)
+                return null;
+
+            var added = current.MaskData;
+            int additions = 0, removals = 0;
+            for (int i = 0; i < added.Length; i++)
+            {
+                bool now = added[i] != 0, before = baseline[i] != 0;
+                added[i] = now && !before ? (byte)255 : (byte)0;
+                baseline[i] = before && !now ? (byte)255 : (byte)0;
+                if (added[i] != 0) additions++;
+                if (baseline[i] != 0) removals++;
+            }
+            return difference = new SmartMaskDifference(promptSession.CorrectionIndex, current.RenderVersion,
+                added, baseline, additions, removals);
+        }
+
+        private void RefreshCorrectionHistory()
+        {
+            if (CanvasPanelViewModel == null) return;
+            bool active = IsCandidateEditAvailable() && MatchesSmartMaskTarget();
+            var change = active ? GetCorrectionDifference() : null;
+            CanvasPanelViewModel.SetSmartMaskCorrectionHistory(active ? promptSession.CorrectionIndex : -1,
+                active ? promptSession.CorrectionCount : 0, change?.AddedCount ?? -1, change?.RemovedCount ?? -1,
+                active && KeptPreviousMask, active && !candidateStrokeActive && candidatePolygonDraft == null && !workflowService.IsRunning,
+                active && promptSession.CanSwitchVariant, promptSession.IsAlternativeSelected);
+            CanvasPanelViewModel.SetSmartMaskRedrawEdgeState(active, active && CanSetCorrectionScope());
+            CanvasPanelViewModel.SetSmartMaskCorrectionScope(active, promptSession.UseLocalCorrection,
+                active && CanSetCorrectionScope() && (promptSession.UseLocalCorrection || promptSession.IsCorrectionAtCurrentPoints));
+        }
+
+        internal bool TrySelectSmartMaskCorrection(int index)
+        {
+            if (IsApplicationCloseApproved || workflowService.IsRunning || candidatePolygonDraft != null
+                || !MatchesSmartMaskTarget() || GetSelectedSmartMaskCandidate() == null
+                || !promptSession.TrySelectCorrection(index, out YoloWorkerSmokeCandidate candidate, item => PrepareCorrectionPreview(item, index)))
+            {
+                return false;
+            }
+
+            LoadSmartMaskCorrection(candidate);
+            return true;
+        }
+
+        private bool PrepareCorrectionPreview(YoloWorkerSmokeCandidate candidate, int index, bool? alternative = null)
+        {
+            if (candidateStrokeActive || HasStaleCandidateEditSize || !TryRasterizePreview(candidate, out var source, out byte[] mask))
+            {
+                return false;
+            }
+
+            if (IsCandidateEditAvailable()) promptSession.SaveCurrentEdit(candidateEditBuffer);
+            return OpenCandidateEditSession(source, mask, index, alternative);
+        }
+
+        private void LoadSmartMaskCorrection(YoloWorkerSmokeCandidate candidate)
+        {
+            hasLatestGenerationPending = false;
+            KeptPreviousMask = false;
+            CandidateReviewState.LoadPendingCandidates(new[] { candidate }, clearConfirmed: false);
+        }
+
+        internal bool TryCompareSmartMaskCorrection(
+            string imagePath,
+            string recipeName,
+            LabelingSegmentationObject reference,
+            out byte[] extra,
+            out byte[] missing)
+        {
+            extra = missing = Array.Empty<byte>();
+            if (!MatchesSmartMaskTarget() || !promptSession.MatchesContext(imagePath, recipeName)
+                || reference?.IsRasterMask != true || reference.MaskSize != ActiveImageSize
+                || (candidateApplyToSelectedObject && !MatchesSelectedObjectPromptTarget(reference))
+                || !TryGetCandidateEditSnapshot(out MaskCandidateEditSnapshot current)
+                || current.MaskSize != reference.MaskSize)
+            {
+                return false;
+            }
+
+            extra = MaskRegionAlgebraService.Apply(current.MaskData, reference.MaskData, current.MaskSize, MaskRegionOperation.Subtract).MaskData;
+            missing = MaskRegionAlgebraService.Apply(reference.MaskData, current.MaskData, current.MaskSize, MaskRegionOperation.Subtract).MaskData;
+            return true;
+        }
+
         internal bool TryApplySmartMaskPointInput(CanvasImagePointEventArgs e)
         {
-            if (e == null
-                || !promptSession.HasSession
-                || ActiveAnnotationTool == WpfAnnotationTool.Brush
-                || ActiveAnnotationTool == WpfAnnotationTool.Eraser)
+            if (e == null || !promptSession.HasSession || candidatePolygonDraft != null
+                || ActiveAnnotationTool is WpfAnnotationTool.Brush or WpfAnnotationTool.Eraser or WpfAnnotationTool.Polygon)
             {
                 return false;
             }
@@ -787,6 +1106,9 @@ namespace MvcVisionSystem
                 return true;
             }
 
+            if (!MatchesSmartMaskTarget())
+                return true;
+
             WpfSmartMaskPointInputMode previousMode = promptSession.InputMode == WpfSmartMaskPointInputMode.None
                 ? WpfSmartMaskPointInputMode.Positive
                 : promptSession.InputMode;
@@ -795,6 +1117,17 @@ namespace MvcVisionSystem
                 isAltExclude
                     ? WpfSmartMaskPointInputMode.Negative
                     : previousMode;
+            if (promptSession.UseLocalCorrection)
+            {
+                if (!CanSetCorrectionScope() || !promptSession.IsCorrectionAtCurrentPoints) return true;
+                if (!IsCandidateEditAvailable() || !candidateEditBuffer.CanChangeLocalPoint(e.ImagePoint,
+                    effectiveMode == WpfSmartMaskPointInputMode.Positive))
+                {
+                    KeptPreviousMask = IsCandidateEditAvailable();
+                    RefreshSmartMaskCommandState();
+                    return true;
+                }
+            }
             if (effectiveMode != promptSession.InputMode)
             {
                 promptSession.SetInputMode(effectiveMode);
@@ -815,9 +1148,9 @@ namespace MvcVisionSystem
                 promptSession.SetInputMode(previousMode);
             }
 
+            RequestLatestCandidateGeneration();
             RefreshPolygonOverlays();
             RefreshSmartMaskCommandState("보정점을 추가했습니다. 마지막 입력만 반영해 후보를 다시 계산합니다.");
-            RequestLatestCandidateGeneration();
             return true;
         }
 
@@ -825,26 +1158,34 @@ namespace MvcVisionSystem
             CanvasImagePointEventArgs e,
             PolygonAnnotationService polygonAnnotationService)
         {
-            if (e == null
-                || polygonAnnotationService == null
-                || !IsCandidateEditAvailable()
-                || ActiveAnnotationTool != WpfAnnotationTool.Polygon)
-            {
+            if (e == null || polygonAnnotationService == null || ActiveAnnotationTool != WpfAnnotationTool.Polygon)
                 return false;
+
+            bool ownsDraft = ReferenceEquals(candidatePolygonDraft, polygonAnnotationService);
+            if (ownsDraft && !IsCandidatePolygonDraftCurrent())
+            {
+                ClearCandidatePolygonDraft();
+                RefreshPolygonOverlays();
+                RefreshSmartMaskCommandState();
+                return true;
             }
+
+            if (!ownsDraft && (polygonAnnotationService.Points.Count > 0 || !IsCandidateEditAvailable()))
+                return false;
 
             if (e.Button == CanvasPointerButton.Right)
             {
-                polygonAnnotationService.Reset();
-                RefreshPolygonOverlays();
-                SetYoloCommandStatus(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.PolygonCancelled"), false);
+                TryCancelSmartMaskCandidatePolygonDraft(polygonAnnotationService);
                 return true;
             }
 
-            if (e.Button != CanvasPointerButton.Left || ActiveImageSize.IsEmpty)
-            {
+            if (e.Button != CanvasPointerButton.Left || ActiveImageSize.IsEmpty
+                || workflowService.IsRunning || !MatchesSmartMaskTarget())
                 return true;
-            }
+
+            bool redrawEdge = ownsDraft ? candidateRedrawEdgeDraft : CanvasPanelViewModel?.IsSmartMaskRedrawEdge == true;
+            if (redrawEdge && !ownsDraft && !CanSetCorrectionScope())
+                return true;
 
             if (e.Clicks > 1 && polygonAnnotationService.Points.Count >= 3)
             {
@@ -852,20 +1193,30 @@ namespace MvcVisionSystem
                 return true;
             }
 
-            if (!polygonAnnotationService.TryAddPoint(e.ImagePoint, ActiveImageSize, out bool closed))
-            {
+            if (!polygonAnnotationService.TryAddPoint(e.ImagePoint, ActiveImageSize, closeNearStart: !redrawEdge, out bool closed))
                 return true;
+
+            if (!ownsDraft)
+            {
+                candidateRedrawEdgeDraft = redrawEdge;
+                candidatePolygonDraft = polygonAnnotationService;
+                candidatePolygonDraftOwner = GetSelectedSmartMaskCandidate();
+                candidatePolygonDraft.DraftCleared += OnCandidatePolygonDraftCleared;
+                RefreshSmartMaskCommandState();
             }
 
-            RefreshPolygonOverlays();
             if (closed)
             {
                 ApplySmartMaskCandidatePolygon(polygonAnnotationService);
             }
             else
             {
+                RefreshPolygonOverlays();
+                string pointsKey = redrawEdge
+                    ? "WpfCanvas.SmartMask.RedrawEdge.Points"
+                    : "WpfLabeling.SmartMaskWorkflowAdapter.PolygonPoints";
                 SetYoloCommandStatus(
-                    string.Format(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.PolygonPoints"), polygonAnnotationService.Points.Count),
+                    string.Format(OpenVisionLab.OpenVisionLanguageService.T(pointsKey), polygonAnnotationService.Points.Count),
                     false);
             }
 
@@ -874,42 +1225,89 @@ namespace MvcVisionSystem
 
         internal bool TryCompleteSmartMaskCandidatePolygonDraft(PolygonAnnotationService polygonAnnotationService)
         {
-            if (!IsCandidateEditAvailable()
-                || ActiveAnnotationTool != WpfAnnotationTool.Polygon
-                || polygonAnnotationService?.Points.Count < 3)
-            {
+            if (candidatePolygonDraft == null || !ReferenceEquals(candidatePolygonDraft, polygonAnnotationService))
                 return false;
+
+            if (!IsCandidatePolygonDraftCurrent())
+            {
+                ClearCandidatePolygonDraft();
+                RefreshPolygonOverlays();
+                RefreshSmartMaskCommandState();
+            }
+            else if (ActiveAnnotationTool == WpfAnnotationTool.Polygon && !workflowService.IsRunning && MatchesSmartMaskTarget())
+            {
+                if (polygonAnnotationService.Points.Count >= 3)
+                    ApplySmartMaskCandidatePolygon(polygonAnnotationService);
+                else if (candidateRedrawEdgeDraft)
+                    SetYoloCommandStatus(OpenVisionLab.OpenVisionLanguageService.T("WpfCanvas.SmartMask.RedrawEdge.MorePoints"), false);
             }
 
-            ApplySmartMaskCandidatePolygon(polygonAnnotationService);
+            // Even an incomplete draft owns Enter. It must never fall through to candidate confirmation.
             return true;
         }
 
         internal bool TryCancelSmartMaskCandidatePolygonDraft(PolygonAnnotationService polygonAnnotationService)
         {
-            if (!IsCandidateEditAvailable()
-                || ActiveAnnotationTool != WpfAnnotationTool.Polygon
-                || polygonAnnotationService?.Points.Count == 0)
-            {
+            if (candidatePolygonDraft == null || !ReferenceEquals(candidatePolygonDraft, polygonAnnotationService))
                 return false;
-            }
 
-            polygonAnnotationService.Reset();
+            ClearCandidatePolygonDraft();
             RefreshPolygonOverlays();
+            RefreshSmartMaskCommandState();
             SetYoloCommandStatus(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.SmartMaskWorkflowAdapter.PolygonCancelled"), false);
+            return true;
+        }
+
+        private bool IsCandidatePolygonDraftCurrent()
+            => IsCandidateEditAvailable()
+                && ReferenceEquals(candidatePolygonDraftOwner, GetSelectedSmartMaskCandidate())
+                && promptSession.MatchesContext(ActiveImagePath, GetCurrentSmartMaskRecipeName());
+
+        private void OnCandidatePolygonDraftCleared()
+        {
+            ClearCandidatePolygonDraft();
+            RefreshSmartMaskCommandState();
+        }
+
+        private bool ClearCandidatePolygonDraft()
+        {
+            PolygonAnnotationService draft = candidatePolygonDraft;
+            if (draft == null)
+                return false;
+
+            candidatePolygonDraft = null;
+            candidateRedrawEdgeDraft = false;
+            candidatePolygonDraftOwner = null;
+            draft.DraftCleared -= OnCandidatePolygonDraftCleared;
+            if (draft.Points.Count > 0)
+                draft.Reset();
             return true;
         }
 
         private void ApplySmartMaskCandidatePolygon(PolygonAnnotationService polygonAnnotationService)
         {
-            IReadOnlyList<Point> points = polygonAnnotationService.Points.ToList();
+            if (candidateRedrawEdgeDraft)
+            {
+                if (!candidateEditBuffer.TryRedrawEdge(polygonAnnotationService.Points))
+                {
+                    SetYoloCommandStatus(OpenVisionLab.OpenVisionLanguageService.T("WpfCanvas.SmartMask.RedrawEdge.Invalid"), false);
+                    return;
+                }
+
+                ClearCandidatePolygonDraft();
+                RefreshPolygonOverlays();
+                RefreshSmartMaskCommandState();
+                SetYoloCommandStatus(OpenVisionLab.OpenVisionLanguageService.T("WpfCanvas.SmartMask.RedrawEdge.Applied"), false);
+                return;
+            }
+
             MaskRegionAlgebraResult result = candidateEditBuffer.ApplyPolygon(
-                points,
+                polygonAnnotationService.Points,
                 cutouts: null,
                 candidateRegionOperation);
-            polygonAnnotationService.Reset();
+            ClearCandidatePolygonDraft();
             RefreshPolygonOverlays();
-            UpdateCandidateEditState();
+            RefreshSmartMaskCommandState();
             SetYoloCommandStatus(
                 result.Changed
                     ? candidateRegionOperation == MaskRegionOperation.Add
@@ -947,6 +1345,9 @@ namespace MvcVisionSystem
                 return true;
             }
 
+            if (!MatchesSmartMaskTarget())
+                return true;
+
             if (resetStroke && candidateStrokeActive)
             {
                 CompleteSmartMaskCandidateStroke();
@@ -961,6 +1362,7 @@ namespace MvcVisionSystem
 
                 candidateStrokeActive = true;
                 lastCandidateStrokePoint = null;
+                UpdateSmartMaskActionState(targetMatches: true);
             }
 
             int radius = GetCandidateBrushRadius();
@@ -1005,6 +1407,9 @@ namespace MvcVisionSystem
 
         internal bool UndoSmartMaskCandidateEdit()
         {
+            if (candidateApplyToSelectedObject && !MatchesSmartMaskTarget())
+                return false;
+
             CompleteSmartMaskCandidateStroke();
             bool changed = candidateEditBuffer.Undo();
             if (changed)
@@ -1022,6 +1427,9 @@ namespace MvcVisionSystem
 
         internal bool RedoSmartMaskCandidateEdit()
         {
+            if (candidateApplyToSelectedObject && !MatchesSmartMaskTarget())
+                return false;
+
             CompleteSmartMaskCandidateStroke();
             bool changed = candidateEditBuffer.Redo();
             if (changed)
@@ -1039,12 +1447,15 @@ namespace MvcVisionSystem
 
         internal void SetSmartMaskCandidateRegionOperation(MaskRegionOperation operation)
         {
+            if (candidateApplyToSelectedObject && !MatchesSmartMaskTarget())
+                return;
+
             candidateRegionOperation = operation == MaskRegionOperation.Subtract
                 ? MaskRegionOperation.Subtract
                 : MaskRegionOperation.Add;
-            if (!IsCandidateEditAvailable() || !HasEditableSelectedManualSegment())
+            if (!IsCandidateEditAvailable() || !TryGetEditableSelectedManualSegmentIndex(out int targetIndex)
+                || !MatchesSmartMaskTarget())
             {
-                candidateApplyToSelectedObject = false;
                 UpdateCandidateEditState();
                 SetYoloCommandStatus(
                     "후보를 더하거나 빼려면 잠금 해제된 현재 선택 세그먼트가 필요합니다.",
@@ -1052,6 +1463,8 @@ namespace MvcVisionSystem
                 return;
             }
 
+            var segment = context.ManualSegments[targetIndex];
+            selectedObjectPromptTarget = (segment.ObjectId, segment.ComponentIndex);
             candidateApplyToSelectedObject = true;
             RefreshSmartMaskCommandState(
                 candidateRegionOperation == MaskRegionOperation.Add
@@ -1081,21 +1494,28 @@ namespace MvcVisionSystem
 
         internal void ResetSmartMaskCandidateEditBuffer(bool clearSelectedObjectOrigin)
         {
+            bool clearedDraft = ClearCandidatePolygonDraft();
             candidateStrokeActive = false;
             lastCandidateStrokePoint = null;
             candidateEditBuffer.CancelStroke();
             candidateEditBuffer.Cancel();
+            CanvasPanelViewModel?.SetSmartMaskRedrawEdgeState(false, false);
+            difference = null;
+            KeptPreviousMask = false;
             if (clearSelectedObjectOrigin)
             {
                 candidateApplyToSelectedObject = false;
                 candidateReplaceSelectedObject = false;
-                selectedObjectPromptId = string.Empty;
+                selectedObjectPromptTarget = default;
             }
+
+            if (clearedDraft)
+                RefreshPolygonOverlays();
         }
 
         internal void ResetSmartMaskPromptSession()
         {
-            workflowService.Cancel();
+            hasLatestGenerationPending = false;
             ResetSmartMaskCandidateEditBuffer();
             promptSession.Reset();
             if (MainCanvasViewModel != null)
@@ -1133,6 +1553,21 @@ namespace MvcVisionSystem
 
         internal void RefreshSmartMaskCommandState(string detail = "")
         {
+            if (candidatePolygonDraft != null && !IsCandidatePolygonDraftCurrent())
+            {
+                ClearCandidatePolygonDraft();
+                RefreshPolygonOverlays();
+            }
+
+            // A rebuilt list can temporarily report no selection. An explicit change invalidates
+            // outstanding work even if the original row is selected again before it returns.
+            if (promptSession.HasSession && candidateApplyToSelectedObject
+                && context.SelectedObjectProvider?.Invoke() != null && !MatchesSmartMaskTarget())
+            {
+                hasLatestGenerationPending = false;
+                promptSession.InvalidatePendingGeneration();
+            }
+
             if (CanvasPanelViewModel == null)
             {
                 return;
@@ -1158,12 +1593,6 @@ namespace MvcVisionSystem
                 promptSession.RestoreSelectedCandidateReference(CandidateReviewState.PendingCandidates[0]);
             }
             YoloWorkerSmokeCandidate selectedCandidate = GetSelectedSmartMaskCandidate();
-            CanvasPanelViewModel.SetSmartMaskConfidenceText(
-                workflowService.IsRunning
-                    ? "계산 중..."
-                    : selectedCandidate == null
-                        ? "신뢰도 —"
-                        : $"신뢰도 {selectedCandidate.Confidence.ToString("P0", CultureInfo.CurrentCulture)}");
             if (selectedCandidate != null)
             {
                 BeginCandidateEditSession(selectedCandidate);
@@ -1176,7 +1605,8 @@ namespace MvcVisionSystem
             int promptIndex = isVisible && !hasSession ? FindSmartMaskPromptIndex() : -1;
             string effectiveDetail = detail;
             bool isReady = false;
-            if (isVisible && !workflowService.IsRunning && !ActiveImageSize.IsEmpty)
+            bool targetMatches = !hasSession || MatchesSmartMaskTarget();
+            if (isVisible && targetMatches && !workflowService.IsRunning && !ActiveImageSize.IsEmpty)
             {
                 WpfSmartMaskPromptSnapshot snapshot = hasSession
                     ? promptSession.Capture()
@@ -1221,7 +1651,7 @@ namespace MvcVisionSystem
 
             CanvasPanelViewModel.SetSmartMaskState(
                 isVisible,
-                isReady,
+                isReady && candidatePolygonDraft == null,
                 workflowService.IsRunning,
                 effectiveDetail,
                 hasSession);
@@ -1233,12 +1663,15 @@ namespace MvcVisionSystem
                 promptSession.InputMode,
                 promptSession.HasProducedCandidate,
                 promptSession.HasProducedCandidate && !CandidateReviewState.HasPendingCandidates,
-                promptSession.HasCandidateComparison
+                targetMatches && candidatePolygonDraft == null && promptSession.HasCandidateComparison
                     && CandidateReviewState.PendingCandidates.Count == 1
                     && promptSession.IsSelectedCandidate(CandidateReviewState.PendingCandidates[0]),
                 promptSession.SelectedCandidateVersion,
-                CandidateReviewState.PendingCandidates.Count == 1
+                !IsApplicationCloseApproved && targetMatches && candidatePolygonDraft == null
+                    && !ActiveImageSize.IsEmpty && !HasStaleCandidateEditSize
+                    && CandidateReviewState.PendingCandidates.Count == 1
                     && promptSession.IsSelectedCandidate(CandidateReviewState.PendingCandidates[0]));
+            RefreshCorrectionHistory();
         }
 
         private string GetManualRoiClassName(int index)
@@ -1288,9 +1721,24 @@ namespace MvcVisionSystem
                 ? CandidateReviewState.PendingCandidates[0]
                 : null;
 
+        private bool HasStaleCandidateEditSize
+            => candidateEditBuffer.HasSession && candidateEditBuffer.ImageSize != ActiveImageSize;
+
         private bool IsCandidateEditAvailable()
             => GetSelectedSmartMaskCandidate() != null
-                && candidateEditBuffer.HasSession;
+                && candidateEditBuffer.HasSession && !HasStaleCandidateEditSize;
+
+        private bool MatchesSmartMaskTarget()
+            => promptSession.MatchesContext(ActiveImagePath, GetCurrentSmartMaskRecipeName())
+                && (!candidateApplyToSelectedObject
+                    || (TryGetEditableSelectedManualSegmentIndex(out int index)
+                        && MatchesSelectedObjectPromptTarget(context.ManualSegments[index])
+                        && (!candidateReplaceSelectedObject || context.ManualSegments[index].Bounds == promptSession.PromptBounds)));
+
+        private bool MatchesSelectedObjectPromptTarget(LabelingSegmentationObject segment)
+            => segment != null && !string.IsNullOrWhiteSpace(selectedObjectPromptTarget.ObjectId)
+                && string.Equals(segment.ObjectId, selectedObjectPromptTarget.ObjectId, StringComparison.Ordinal)
+                && segment.ComponentIndex == selectedObjectPromptTarget.ComponentIndex;
 
         private bool HasEditableSelectedManualSegment()
             => TryGetEditableSelectedManualSegmentIndex(out _);
@@ -1352,7 +1800,8 @@ namespace MvcVisionSystem
 
         private void UpdateCandidateEditState()
         {
-            bool available = IsCandidateEditAvailable();
+            bool targetMatches = MatchesSmartMaskTarget();
+            bool available = IsCandidateEditAvailable() && targetMatches;
             CanvasPanelViewModel?.SetSmartMaskCandidateEditState(
                 available,
                 candidateEditBuffer.CanUndo,
@@ -1360,35 +1809,61 @@ namespace MvcVisionSystem
                 candidateRegionOperation);
             CanvasPanelViewModel?.SetSmartMaskCandidateRegionTargetState(
                 available && HasEditableSelectedManualSegment());
+            UpdateSmartMaskActionState(targetMatches);
+            RefreshCorrectionHistory();
+        }
+
+        private void UpdateSmartMaskActionState(bool targetMatches)
+        {
+            WpfCanvasPanelViewModel.SmartMaskApplyAction applyAction = !candidateApplyToSelectedObject
+                ? WpfCanvasPanelViewModel.SmartMaskApplyAction.ConfirmLabel
+                : candidateReplaceSelectedObject
+                    ? WpfCanvasPanelViewModel.SmartMaskApplyAction.ReplaceLabel
+                    : candidateRegionOperation == MaskRegionOperation.Subtract
+                        ? WpfCanvasPanelViewModel.SmartMaskApplyAction.SubtractFromLabel
+                        : WpfCanvasPanelViewModel.SmartMaskApplyAction.AddToLabel;
+
+            bool sessionOpen = !IsApplicationCloseApproved && promptSession.HasSession;
+            CanvasPanelViewModel?.SetSmartMaskActionState(
+                applyAction,
+                canCancelDraft: sessionOpen && candidatePolygonDraft != null,
+                canCancelGeneration: sessionOpen && CanCancelSmartMaskGeneration,
+                canResetPoints: sessionOpen && targetMatches && candidatePolygonDraft == null
+                    && !workflowService.IsRunning && !candidateStrokeActive
+                    && (promptSession.PositivePointCount > 0 || promptSession.NegativePointCount > 0));
         }
 
         private int GetCandidateBrushRadius()
             => Math.Max(1, context.CandidateBrushRadiusProvider?.Invoke() ?? MaskAnnotationService.DefaultBrushRadius);
 
-        private bool BeginCandidateEditSession(YoloWorkerSmokeCandidate candidate)
+        private bool TryRasterizePreview(
+            YoloWorkerSmokeCandidate candidate,
+            out LabelingSegmentationObject source,
+            out byte[] sourceMask)
         {
+            source = null;
+            sourceMask = null;
             IReadOnlyList<PointF> contour = CandidateReviewPresentationService.GetCandidateContourPoints(candidate, ActiveImageSize);
             if (candidate == null || contour.Count < 3)
             {
-                ResetSmartMaskCandidateEditBuffer();
                 return false;
             }
 
-            LabelingSegmentationObject source = BuildCandidateSource(candidate, contour, context.EnsureClassItem(candidate.ClassName), ActiveImageSize);
-            if (!SegmentationMaskGeometryService.TryRasterize(source, ActiveImageSize, out byte[] sourceMask, out _))
-            {
-                ResetSmartMaskCandidateEditBuffer();
-                return false;
-            }
-
-            return EnsureCandidateEditSession(candidate, source, sourceMask);
+            source = BuildCandidateSource(candidate, contour, null, ActiveImageSize);
+            return SegmentationMaskGeometryService.TryRasterize(source, ActiveImageSize, out sourceMask, out _);
         }
+
+        private bool BeginCandidateEditSession(YoloWorkerSmokeCandidate candidate)
+            => TryRasterizePreview(candidate, out var source, out byte[] mask)
+                && EnsureCandidateEditSession(candidate, source, mask);
 
         private bool EnsureCandidateEditSession(
             YoloWorkerSmokeCandidate candidate,
             LabelingSegmentationObject source,
             byte[] sourceMask)
         {
+            if (HasStaleCandidateEditSize) return false;
+
             string recipeName = GetCurrentSmartMaskRecipeName();
             if (candidateEditBuffer.HasSession
                 && candidateEditBuffer.Matches(
@@ -1400,15 +1875,29 @@ namespace MvcVisionSystem
                 return true;
             }
 
+            return OpenCandidateEditSession(source, sourceMask, promptSession.CorrectionIndex);
+        }
+
+        private bool OpenCandidateEditSession(LabelingSegmentationObject source, byte[] mask, int index, bool? alternative = null)
+        {
+            var inherited = index >= 0 ? promptSession.InheritedEditsAt(index) : null;
+            BitArray edit = null;
+            BitArray localBaseline = null;
+            Size size = ActiveImageSize;
+            if ((inherited != null && inherited.Size != size)
+                || (index >= 0 && (!promptSession.TryGetSavedEdit(index, alternative, size, out edit)
+                    || !promptSession.TryGetLocalBaseline(index, alternative, size, out localBaseline)))
+                || (edit != null && edit.Length != mask.Length)
+                || (localBaseline != null && localBaseline.Length != mask.Length))
+                return false;
+
             ResetSmartMaskCandidateEditBuffer(clearSelectedObjectOrigin: false);
-            return candidateEditBuffer.Begin(
-                    ActiveImagePath,
-                    recipeName,
-                    source.ObjectId,
-                    sourceMask,
-                    ActiveImageSize,
-                    targetIsEditable: true)
-                != null;
+            if (candidateEditBuffer.Begin(ActiveImagePath, GetCurrentSmartMaskRecipeName(), source.ObjectId,
+                mask, size, targetIsEditable: true) == null)
+                return false;
+
+            candidateEditBuffer.RestoreCorrection(inherited, edit, localBaseline);
+            return true;
         }
 
         private static LabelingSegmentationObject BuildCandidateSource(

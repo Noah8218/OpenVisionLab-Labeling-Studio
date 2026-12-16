@@ -37,6 +37,63 @@ namespace MvcVisionSystem.Yolo
 
         [JsonProperty("captureBundleId")]
         public string CaptureBundleId { get; set; } = string.Empty;
+
+        [JsonProperty("lotId")]
+        [JsonConverter(typeof(IndustrialIdentityIdConverter))]
+        public string LotId { get; set; }
+
+        [JsonProperty("specimenId")]
+        [JsonConverter(typeof(IndustrialIdentityIdConverter))]
+        public string SpecimenId { get; set; }
+
+        [JsonProperty("partId")]
+        [JsonConverter(typeof(IndustrialIdentityIdConverter))]
+        public string PartId { get; set; }
+
+        [JsonProperty("captureId")]
+        [JsonConverter(typeof(IndustrialIdentityIdConverter))]
+        public string CaptureId { get; set; }
+
+        public bool ShouldSerializeLotId() => LotId != null;
+        public bool ShouldSerializeSpecimenId() => SpecimenId != null;
+        public bool ShouldSerializePartId() => PartId != null;
+        public bool ShouldSerializeCaptureId() => CaptureId != null;
+    }
+
+    internal sealed class IndustrialIdentityIdConverter : JsonConverter<string>
+    {
+        public override string ReadJson(JsonReader reader, Type objectType, string existingValue, bool hasExistingValue, JsonSerializer serializer)
+        {
+            if (hasExistingValue)
+                throw new JsonSerializationException($"Industrial identifier '{reader.Path}' must occur only once.");
+
+            if (reader.TokenType != JsonToken.String)
+                throw new JsonSerializationException($"Industrial identifier '{reader.Path}' must be a string.");
+
+            return (string)reader.Value;
+        }
+
+        public override void WriteJson(JsonWriter writer, string value, JsonSerializer serializer)
+            => writer.WriteValue(value.Trim());
+    }
+
+    public sealed record YoloDatasetIndustrialIdentity
+    {
+        internal YoloDatasetIndustrialIdentity(string lotId, string specimenId, string partId, string captureId)
+        {
+            LotId = lotId;
+            SpecimenId = specimenId;
+            PartId = partId;
+            CaptureId = captureId;
+        }
+
+        public string LotId { get; }
+        public string SpecimenId { get; }
+        public string PartId { get; }
+        public string CaptureId { get; }
+
+        // Length prefixes preserve component boundaries even when identifiers contain separators.
+        public string PartGroupKey => FormattableString.Invariant($"part:{LotId.Length}:{LotId}{SpecimenId.Length}:{SpecimenId}{PartId.Length}:{PartId}");
     }
 
     public sealed class YoloDatasetSourceGroupLoadResult
@@ -82,7 +139,8 @@ namespace MvcVisionSystem.Yolo
             string parentSourceId,
             string transformation,
             string captureBundleId,
-            IReadOnlyList<string> lineageSourceIds)
+            IReadOnlyList<string> lineageSourceIds,
+            YoloDatasetIndustrialIdentity industrialIdentity)
         {
             RelativeImagePath = relativeImagePath ?? string.Empty;
             IsKnown = isKnown;
@@ -93,6 +151,7 @@ namespace MvcVisionSystem.Yolo
             Transformation = transformation ?? YoloDatasetSourceGroupService.Unknown;
             CaptureBundleId = captureBundleId ?? YoloDatasetSourceGroupService.Unknown;
             LineageSourceIds = lineageSourceIds ?? Array.Empty<string>();
+            IndustrialIdentity = industrialIdentity;
         }
 
         public string RelativeImagePath { get; }
@@ -112,5 +171,7 @@ namespace MvcVisionSystem.Yolo
         public string CaptureBundleId { get; }
 
         public IReadOnlyList<string> LineageSourceIds { get; }
+
+        public YoloDatasetIndustrialIdentity IndustrialIdentity { get; }
     }
 }

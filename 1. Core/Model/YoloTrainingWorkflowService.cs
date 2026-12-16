@@ -22,8 +22,10 @@ namespace MvcVisionSystem._1._Core
 
         public static bool CanUseQueuedTrainingModel(PythonModelSettings settings, LabelingDatasetPurpose purpose, PythonCommunicationStatus status, string modelEngine, string weightsName, bool requireLocalWeights = true)
         {
-            if (settings == null) return false;
+            if (settings == null || !PythonModelRuntimeLockManifestService.ValidateIfConfigured(settings, RuntimeLockOperation.Training).IsValid) return false;
             string connected = PythonModelSettings.NormalizeModelEngine(settings.ModelEngine), selected = PythonModelSettings.NormalizeModelEngine(modelEngine);
+            if (ModelAdapterCatalogService.FindTask(selected, purpose)?.CanTrain != true
+                || string.Equals(Path.GetExtension(weightsName?.Trim()), ".onnx", StringComparison.OrdinalIgnoreCase)) return false;
             if (connected == selected) return true;
             if (connected is not (PythonModelSettings.EngineYoloV8 or PythonModelSettings.EngineYolo11) || selected is not (PythonModelSettings.EngineYoloV8 or PythonModelSettings.EngineYolo11)) return false;
             IEnumerable<string> taskModels = purpose switch { LabelingDatasetPurpose.Segmentation => status?.WorkerSegmentationModels, LabelingDatasetPurpose.AnomalyDetection => status?.WorkerClassificationModels, _ => status?.WorkerDetectionModels };
@@ -45,6 +47,28 @@ namespace MvcVisionSystem._1._Core
             bool updateRecipeManifest = true,
             string modelEngineOverride = "")
         {
+            LabelingProjectSettings project = data?.ProjectSettings;
+            PythonModelRuntimeLockPreflightResult review = PythonModelRuntimeLockManifestService.ValidateIfConfigured(
+                project?.PythonModel, RuntimeLockOperation.Training);
+            if (!review.IsValid)
+            {
+                LastPreparationFailureMessage = review.Summary;
+                return false;
+            }
+
+            LabelingDatasetPurpose purpose = project?.ExternalYoloDataset?.UseForTraining == true
+                ? project.ExternalYoloDataset.DatasetPurpose
+                : project?.DatasetPurpose ?? LabelingDatasetPurpose.ObjectDetection;
+            string engine = project?.PythonModel?.ModelEngine;
+            string selected = string.IsNullOrWhiteSpace(modelEngineOverride) ? engine : modelEngineOverride;
+            if (ModelAdapterCatalogService.FindTask(engine, purpose)?.CanTrain != true
+                || ModelAdapterCatalogService.FindTask(selected, purpose)?.CanTrain != true
+                || string.Equals(Path.GetExtension(weightsOverride?.Trim()), ".onnx", StringComparison.OrdinalIgnoreCase))
+            {
+                LastPreparationFailureMessage = $"Training is unsupported for the selected model or weights ({selected}, {purpose}).";
+                return false;
+            }
+
             if (!TryPrepareTrainingDataset(data, out YoloTrainingDatasetRequest trainingRequest))
             {
                 return false;
@@ -84,7 +108,7 @@ namespace MvcVisionSystem._1._Core
             PythonModelSettings modelSettings = data?.ProjectSettings?.PythonModel;
             string model = string.IsNullOrWhiteSpace(modelEngineOverride) ? modelSettings?.GetProtocolModelName() ?? "yolov5" : new PythonModelSettings { ModelEngine = modelEngineOverride }.GetProtocolModelName();
             string weightFile = string.IsNullOrWhiteSpace(weightsOverride) ? ResolveTrainingWeightFile(training.Weight, model, trainingRequest.Task) : weightsOverride.Trim();
-            if (!string.IsNullOrWhiteSpace(modelEngineOverride) && !CanUseQueuedTrainingModel(modelSettings, data.ProjectSettings.DatasetPurpose, communication.GetStatusSnapshot(), modelEngineOverride, weightFile))
+            if (!string.IsNullOrWhiteSpace(modelEngineOverride) && !CanUseQueuedTrainingModel(modelSettings, purpose, communication.GetStatusSnapshot(), modelEngineOverride, weightFile))
             {
                 LastPreparationFailureMessage = "The connected worker no longer supports this selected training model or its local weights.";
                 return false;

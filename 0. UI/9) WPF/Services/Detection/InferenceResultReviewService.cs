@@ -116,6 +116,23 @@ namespace MvcVisionSystem
                 && (candidateSettingsIdentity == null || string.Equals(entry.CandidateSettingsIdentity, candidateSettingsIdentity, StringComparison.Ordinal)) ? entry : null;
         }
 
+        internal bool HasCachedLabelReviewPrediction(string imagePath)
+        {
+            if (string.IsNullOrWhiteSpace(imagePath))
+                return false;
+
+            foreach (var model in modelResults.Values)
+            {
+                if (model.Results.TryGetValue(imagePath, out InferenceResultReviewEntry entry) && entry.Failure == null
+                    && entry.Result is { Succeeded: true, Source: not null, HasCompletePredictions: true }
+                    && !string.IsNullOrWhiteSpace(entry.ArtifactIdentity) && !string.IsNullOrWhiteSpace(entry.ImageIdentity)
+                    && !string.IsNullOrWhiteSpace(entry.TrainingRunIdentity))
+                    return true;
+            }
+
+            return false;
+        }
+
         public IReadOnlyList<InferenceResultReviewEntry> FindModelResults(string imagePath, string imageIdentity)
             => string.IsNullOrWhiteSpace(imageIdentity) ? Array.Empty<InferenceResultReviewEntry>() : modelResults.Values
                 .Select(model => model.Results.TryGetValue(imagePath ?? string.Empty, out var entry) ? entry : null)

@@ -19,6 +19,7 @@ Percentiles come straight from the stored per-request samples, not from buckets.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import platform
 import re
@@ -87,14 +88,36 @@ def trtexec_compute(engine: Path, iterations: int, warmup_ms: int) -> dict:
 
 def judge_images(detector: Detector, rule: DecisionRule, images, gts) -> dict:
     """Image-level judgment with the serving NMS; an image is NG when its label has any box."""
+    names = [name for name, _ in images]
+    truth = [gt.classes.size > 0 for gt in gts]
+    codes = (decide(detector.detect(image)[0], rule).code for _, image in images)
+    return summarize_judgments(names, truth, codes, rule)
+
+
+def validate_judgment_names(names) -> None:
+    """One file name per image and one distinct label stem, checked before loading engines."""
+    if not names:
+        raise ValueError("Expected a nonempty evaluation split")
+    if any(not isinstance(name, str) or not name.strip() or name in (".", "..") or re.search(r"[/\\:]", name) for name in names):
+        raise ValueError("Expected image file names without paths")
+    if len({Path(name).stem.casefold() for name in names}) != len(names):
+        raise ValueError("Duplicate image or label name")
+
+
+def summarize_judgments(names, truth, codes, rule: DecisionRule) -> dict:
+    """Keep the serving verdicts and their image IDs, outside the timing loop."""
+    validate_judgment_names(names)
+    if len(names) != len(truth) or any(type(label) is not bool for label in truth):
+        raise ValueError("Expected one Boolean truth label per image")
+    identity = json.dumps(sorted(zip(names, truth))).encode("utf-8")
     ng = ok = missed_ng = false_ng = 0
     other: dict[str, int] = {}
+    other_images = {}
     missed_names, false_names = [], []
-    for (name, image), gt in zip(images, gts):
-        code = decide(detector.detect(image)[0], rule).code
-        is_ng = gt.classes.size > 0
+    for name, is_ng, code in zip(names, truth, codes, strict=True):
         if code not in (ResultCode.PASS, ResultCode.NG):
             other[code.name] = other.get(code.name, 0) + 1
+            other_images[name] = code.name
             continue
         if is_ng:
             ng += 1
@@ -108,6 +131,8 @@ def judge_images(detector: Detector, rule: DecisionRule, images, gts) -> dict:
                 false_names.append(name)
     return {
         "rule": {"ng_classes": list(rule.ng_classes), "min_score": rule.min_score, "min_count": rule.min_count, "no_detection_verdict": rule.no_detection_verdict},
+        "rule_sha256": rule.digest(),
+        "image_truth_sha256": hashlib.sha256(identity).hexdigest(),
         "ng_images": ng,
         "ok_images": ok,
         "missed_ng": missed_ng,
@@ -115,9 +140,36 @@ def judge_images(detector: Detector, rule: DecisionRule, images, gts) -> dict:
         "miss_rate": missed_ng / ng if ng else None,
         "false_ng_rate": false_ng / ok if ok else None,
         "other_codes": other,
+        "other_images": other_images,
         "missed_ng_images": missed_names,
         "false_ng_images": false_names,
     }
+
+
+def _error_changes(reference: dict, candidate: dict) -> dict:
+    """Compare named errors after the caller has established paired, judged images."""
+    changes = {}
+    for metric in ("missed_ng", "false_ng"):
+        key = metric + "_images"
+        before, after = set(reference[key]), set(candidate[key])
+        for change, ids in (("added_", after - before), ("recovered_", before - after)):
+            changes[change + metric] = len(ids)
+            changes[change + key] = sorted(ids)
+    return changes
+
+
+def judgment_changes(reference: dict, candidate: dict) -> dict:
+    """Within one benchmark, never count an unjudged frame as a recovery."""
+    if "other_codes" not in reference or "other_codes" not in candidate:
+        return {"comparable": False, "reason": "missing_judgments"}
+    if reference.get("missing_labels") or candidate.get("missing_labels"):
+        return {"comparable": False, "reason": "missing_labels"}
+    if reference["other_codes"] or candidate["other_codes"]:
+        return {"comparable": False, "reason": "unjudged_images"}
+    for key in ("image_truth_sha256", "rule_sha256"):
+        if not reference.get(key) or reference[key] != candidate.get(key):
+            return {"comparable": False, "reason": "missing_or_different_" + key}
+    return {"comparable": True, **_error_changes(reference, candidate)}
 
 
 class PathUnderTest:
@@ -180,11 +232,16 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("Evaluation list equals calibration list")
     if set(p.name for p in eval_paths) & set(manifest.get("calibration_images", [])):
         raise SystemExit("Evaluation and calibration images overlap")
-    images, gts = [], []
+    if rule is not None:
+        validate_judgment_names([path.name for path in eval_paths])
+    images, gts, missing_labels = [], [], []
     for path in eval_paths:
         image = cv2.imread(str(path), cv2.IMREAD_COLOR)
         images.append((path.name, image))
-        gts.append(load_yolo_labels(Path(args.labels) / (path.stem + ".txt"), image.shape[1], image.shape[0]))
+        label_path = Path(args.labels) / (path.stem + ".txt")
+        if rule is not None and not label_path.is_file():
+            missing_labels.append(path.name)
+        gts.append(load_yolo_labels(label_path, image.shape[1], image.shape[0]))
 
     paths = [PathUnderTest("ONNX Runtime CUDA FP32", "ort-cuda", model_dir / spec.onnx_file, spec)]
     for key, label in ENGINE_ROWS:
@@ -233,6 +290,10 @@ def main(argv: list[str] | None = None) -> int:
             row["providers"] = put.runner.active_providers
         if rule is not None:
             row["judgment"] = judge_images(put.detector, rule, images, gts)
+            if missing_labels:
+                row["judgment"]["missing_labels"] = missing_labels
+            if results:
+                row["judgment_vs_first"] = judgment_changes(results[0]["judgment"], row["judgment"])
         results.append(row)
     for put in paths:
         if hasattr(put.runner, "close"):

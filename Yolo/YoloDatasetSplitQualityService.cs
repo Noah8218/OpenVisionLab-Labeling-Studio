@@ -1,11 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Threading;
 
 namespace MvcVisionSystem.Yolo
 {
+    public sealed record YoloDatasetSimilarityReviewImage(string ImagePath, string Split);
+
+    public sealed record YoloDatasetSimilarityReviewGroup(string Reason, IReadOnlyList<YoloDatasetSimilarityReviewImage> Images);
+
     /// <summary>
     /// Reports image-name and byte-content overlap between two dataset splits.
     /// </summary>
@@ -108,22 +115,71 @@ namespace MvcVisionSystem.Yolo
 
         public static YoloDatasetSplitOverlapSummary BuildAssignmentSummary(IEnumerable<string> imagePaths, YoloDatasetSettings settings)
         {
+            var selectSplit = YoloDatasetSplitService.BuildSplitLookup(settings);
+            return BuildAssignmentSummary((imagePaths ?? Array.Empty<string>())
+                .Select(path => (path, selectSplit(Path.GetFileNameWithoutExtension(path)))), CancellationToken.None);
+        }
+
+        internal static YoloDatasetSplitOverlapSummary BuildAssignmentSummary(
+            IEnumerable<(string Path, string Split)> assignments, CancellationToken cancellationToken)
+        {
             try
             {
-                var images = (imagePaths ?? Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Select(path => new { Path = path, Split = YoloDatasetSplitService.SelectModesForImage(Path.GetFileNameWithoutExtension(path), settings).First() })
+                var images = assignments.DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
                     .Where(item => item.Split != YoloDatasetSplitService.ExcludedMode)
-                    .Select(item => new { item.Path, item.Split, Hash = BuildFileContentKey(item.Path) }).ToArray();
+                    .Select(item =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return new { item.Path, item.Split, Hash = BuildFileContentKey(item.Path) };
+                    }).ToArray();
+                cancellationToken.ThrowIfCancellationRequested();
                 var overlaps = images.GroupBy(item => item.Hash).Where(group => group.Select(item => item.Split).Distinct().Count() > 1).ToArray();
                 int nameCount = images.GroupBy(item => Path.GetFileNameWithoutExtension(item.Path), StringComparer.OrdinalIgnoreCase)
                     .Count(group => group.Select(item => item.Split).Distinct().Count() > 1);
                 string example = overlaps.Length == 0 ? string.Empty : string.Join(" == ", overlaps[0].GroupBy(item => item.Split).Select(group => Path.GetFileName(group.First().Path)).Take(2));
                 return new YoloDatasetSplitOverlapSummary(nameCount, overlaps.Length, example);
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 return new YoloDatasetSplitOverlapSummary(0, 0, string.Empty, error.Message);
             }
+        }
+
+        internal static string BuildVisualFingerprint(Image image)
+        {
+            const int size = 8;
+            using var thumbnail = new Bitmap(size, size);
+            using (Graphics graphics = Graphics.FromImage(thumbnail))
+            {
+                graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                graphics.DrawImage(image, new Rectangle(0, 0, size, size));
+            }
+
+            var colors = new byte[size * size * 3];
+            int offset = 0;
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                Color pixel = thumbnail.GetPixel(x, y);
+                colors[offset++] = (byte)(pixel.R >> 4);
+                colors[offset++] = (byte)(pixel.G >> 4);
+                colors[offset++] = (byte)(pixel.B >> 4);
+            }
+            double aspect = Math.Round(64 * Math.Log2(image.Width / (double)image.Height));
+            return FormattableString.Invariant($"{aspect}:{Convert.ToBase64String(colors)}");
+        }
+
+        internal static IReadOnlyList<YoloDatasetSimilarityReviewGroup> BuildSimilarityReviewGroups(YoloDatasetSplitPlan plan)
+        {
+            var splits = plan.Settings.ImageSplitAssignments.DistinctBy(item => item.ImageName, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(item => item.ImageName, item => item.Split, StringComparer.OrdinalIgnoreCase);
+            var matches = plan.Images.Where(image => !string.IsNullOrEmpty(image.VisualFingerprint) && splits[image.ImageName] != YoloDatasetSplitService.ExcludedMode)
+                .GroupBy(image => image.VisualFingerprint, StringComparer.Ordinal)
+                .Where(group => group.Select(image => splits[image.ImageName]).Distinct().Skip(1).Any()
+                    && group.Select(image => image.SourceSha256).Distinct(StringComparer.Ordinal).Skip(1).Any())
+                .Select(group => new YoloDatasetSimilarityReviewGroup("Different file bytes share a similar thumbnail and aspect ratio.",
+                    Array.AsReadOnly(group.Select(image => new YoloDatasetSimilarityReviewImage(image.ImagePath, splits[image.ImageName])).ToArray())));
+            return Array.AsReadOnly(matches.ToArray());
         }
 
         public static void ValidateSeparation(

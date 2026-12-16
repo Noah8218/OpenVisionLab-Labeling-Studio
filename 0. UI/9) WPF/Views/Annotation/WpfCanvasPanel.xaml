@@ -13,6 +13,7 @@
         <ResourceDictionary.MergedDictionaries>
             <ResourceDictionary Source="../../Themes/WpfButtonStateTemplates.xaml" />
         </ResourceDictionary.MergedDictionaries>
+        <local:FileNameEllipsisConverter x:Key="CanvasFileNameEllipsis" />
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <Style x:Key="CanvasCommandButtonStyle" TargetType="{x:Type ui:Button}">
             <Setter Property="Template" Value="{DynamicResource WpfUiDarkButtonTemplate}" />
@@ -243,8 +244,22 @@
         <Style x:Key="SmartMaskReferenceModeButtonStyle"
                TargetType="ToggleButton"
                BasedOn="{StaticResource SmartMaskPointToggleStyle}">
-            <Setter Property="MinWidth" Value="108" />
-            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Padding" Value="4,2" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Template" Value="{StaticResource RecipeButtonTemplate}" />
+            <Setter Property="Background" Value="{DynamicResource RecipeButtonBrush}" />
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="BorderThickness" Value="1" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                    <Setter Property="Background" Value="#1C2D4B" />
+                    <Setter Property="BorderBrush" Value="#345486" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="CanvasPolygonConfirmButtonStyle" TargetType="Button">
@@ -796,6 +811,28 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <!-- The full name measures the right-aligned header before the visible name is shortened. -->
+                            <TextBlock Grid.Column="0"
+                                       IsHitTestVisible="False"
+                                       Text="{Binding ToolTip, ElementName=CanvasSelectedImageNameText}"
+                                       FontFamily="{Binding FontFamily, ElementName=CanvasSelectedImageNameText}"
+                                       FontSize="{Binding FontSize, ElementName=CanvasSelectedImageNameText}"
+                                       FontWeight="{Binding FontWeight, ElementName=CanvasSelectedImageNameText}"
+                                       MaxWidth="{Binding MaxWidth, ElementName=CanvasSelectedImageNameText}"
+                                       LineHeight="{Binding LineHeight, ElementName=CanvasSelectedImageNameText}"
+                                       LineStackingStrategy="{Binding LineStackingStrategy, ElementName=CanvasSelectedImageNameText}"
+                                       TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DataContext.ShellViewModel.IsLabelingStageActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                <Setter Property="Visibility" Value="Hidden" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <TextBlock x:Name="CanvasSelectedImageNameText"
                                        Grid.Column="0"
                                    Foreground="{DynamicResource PrimaryTextBrush}"
@@ -815,6 +852,18 @@
             </DataTrigger>
                                         <DataTrigger Binding="{Binding DataContext.ShellViewModel.IsLabelingStageActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                                             <Setter Property="FontSize" Value="12"/><Setter Property="LineHeight" Value="17.4"/><Setter Property="LineStackingStrategy" Value="BlockLineHeight"/><Setter Property="MaxWidth" Value="260"/><Setter Property="TextWrapping" Value="NoWrap"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                            <Setter Property="Text">
+                                                <Setter.Value>
+                                                    <MultiBinding Converter="{StaticResource CanvasFileNameEllipsis}">
+                                                        <Binding Path="DataContext.ImageQueueViewModel.ActiveQueueItem.FileName" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                        <Binding RelativeSource="{RelativeSource Self}" />
+                                                        <Binding Path="ActualWidth" RelativeSource="{RelativeSource Self}" />
+                                                        <Binding Path="TextWrapping" RelativeSource="{RelativeSource Self}" />
+                                                        <Binding Path="FontSize" RelativeSource="{RelativeSource Self}" />
+                                                    </MultiBinding>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Setter Property="AutomationProperties.Name" Value="{Binding DataContext.ImageQueueViewModel.ActiveQueueItem.FileName, RelativeSource={RelativeSource AncestorType=Window}}" />
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding DataContext.ImageQueueViewModel.ActiveQueueItem, RelativeSource={RelativeSource AncestorType=Window}}" Value="{x:Null}">
                                             <Setter Property="Text" Value="{Binding DataContext.LanguageViewModel[WpfImageQueue.Current.Waiting.Title], RelativeSource={RelativeSource AncestorType=Window}}" />
@@ -1830,7 +1879,7 @@
                         <StackPanel Visibility="Collapsed">
                             <RadioButton x:Name="CanvasInferenceCurrentImageTargetRadio" GroupName="InferenceTarget" IsChecked="{Binding DataContext.ShellViewModel.IsInferenceCurrentImageTarget, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
                             <RadioButton x:Name="CanvasInferenceVisibleListTargetRadio" GroupName="InferenceTarget" IsChecked="{Binding DataContext.ShellViewModel.IsInferenceVisibleListTarget, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
-                            <ui:Button x:Name="CanvasInferenceModelComparisonButton" Command="{Binding DataContext.LearningWorkflowViewModel.RunModelComparisonCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <ui:Button x:Name="CanvasInferenceModelComparisonButton" Style="{StaticResource CanvasToolContextButtonStyle}" Command="{Binding DataContext.LearningWorkflowViewModel.RunModelComparisonCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                         </StackPanel>
 
                         <TextBlock x:Name="CanvasInferenceRunUnavailableText"
@@ -2239,16 +2288,11 @@
                     <Grid MaxHeight="200">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <DockPanel Grid.Row="0" LastChildFill="False">
-                        <TextBlock Text="{Binding Tag.LanguageViewModel[WpfCanvas.SmartMask.Candidate.Title], ElementName=CanvasPanelRoot}"
-                                       Foreground="{DynamicResource RecipeTextBrush}"
-                                       FontFamily="{DynamicResource UiFontFamily}"
-                                       FontSize="13"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center" />
+                        <DockPanel x:Name="CanvasSmartMaskHeader" Grid.Row="0" LastChildFill="False" MinHeight="18">
                             <TextBlock Text="{Binding SmartMaskConfidenceText}"
                                        DockPanel.Dock="Right"
                                        Margin="8,0,0,0"
@@ -2256,24 +2300,98 @@
                                        FontFamily="{DynamicResource UiFontFamily}"
                                        FontSize="12"
                                        VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Tag.LanguageViewModel[WpfCanvas.SmartMask.Candidate.Title], ElementName=CanvasPanelRoot}"
+                                       Foreground="{DynamicResource RecipeTextBrush}"
+                                       FontFamily="{DynamicResource UiFontFamily}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                            <StackPanel x:Name="CanvasSmartMaskScope" Orientation="Horizontal" Margin="12,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding SmartMaskCorrectionScopeVisibility}"
+                                        AutomationProperties.Name="{Binding [WpfCanvas.SmartMask.Scope.Next], Source={x:Static local:WpfLocalizationViewModel.Instance}}">
+                                <StackPanel.Resources>
+                                    <Style TargetType="RadioButton" BasedOn="{StaticResource SmartMaskReferenceModeButtonStyle}">
+                                        <Style.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter Property="BorderThickness" Value="2" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Resources>
+                                <TextBlock Text="{Binding [WpfCanvas.SmartMask.Scope.Next], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                           Margin="0,0,6,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource RecipeMutedTextBrush}"
+                                           FontFamily="{DynamicResource UiFontFamily}" FontSize="11">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSmartMaskCancelEnabled}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <RadioButton x:Name="CanvasSmartMaskFullScope" MinWidth="44" Margin="0,0,4,0"
+                                             Command="{Binding FullSmartMaskCorrectionCommand}"
+                                             IsChecked="{Binding IsFullSmartMaskCorrection, Mode=OneWay}"
+                                             Content="{Binding [WpfCanvas.SmartMask.Scope.Full], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                             ToolTip="{Binding [WpfCanvas.SmartMask.Scope.FullHint], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                             AutomationProperties.AutomationId="CanvasSmartMaskFullScope"
+                                             AutomationProperties.Name="{Binding Content, RelativeSource={RelativeSource Self}}"
+                                             AutomationProperties.HelpText="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+                                <RadioButton x:Name="CanvasSmartMaskLocalScope" MinWidth="44"
+                                             Command="{Binding LocalSmartMaskCorrectionCommand}"
+                                             IsChecked="{Binding IsLocalSmartMaskCorrection, Mode=OneWay}"
+                                             Content="{Binding [WpfCanvas.SmartMask.Scope.Local], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                             ToolTip="{Binding [WpfCanvas.SmartMask.Scope.LocalHint], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                             AutomationProperties.AutomationId="CanvasSmartMaskLocalScope"
+                                             AutomationProperties.Name="{Binding Content, RelativeSource={RelativeSource Self}}"
+                                             AutomationProperties.HelpText="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+                            </StackPanel>
+                            <ToggleButton x:Name="CanvasSmartMaskRedrawEdge" MinWidth="106" Margin="12,0,0,0"
+                                          VerticalAlignment="Center"
+                                          Visibility="{Binding SmartMaskRedrawEdgeVisibility}"
+                                          IsChecked="{Binding IsSmartMaskRedrawEdge, Mode=TwoWay}"
+                                          IsEnabled="{Binding IsSmartMaskRedrawEdgeEnabled}"
+                                          Content="{Binding [WpfCanvas.SmartMask.RedrawEdge.Action], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                          ToolTip="{Binding [WpfCanvas.SmartMask.RedrawEdge.Hint], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                          AutomationProperties.AutomationId="CanvasSmartMaskRedrawEdge"
+                                          AutomationProperties.Name="{Binding Content, RelativeSource={RelativeSource Self}}"
+                                          AutomationProperties.HelpText="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
+                                <ToggleButton.Style>
+                                    <Style TargetType="ToggleButton" BasedOn="{StaticResource SmartMaskReferenceModeButtonStyle}">
+                                        <Style.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter Property="BorderThickness" Value="2" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ToggleButton.Style>
+                            </ToggleButton>
                         </DockPanel>
+                        <TextBlock x:Name="CanvasSmartMaskKeptPrevious" Grid.Row="1" Margin="0,6,0,0"
+                                   Visibility="{Binding SmartMaskKeptPreviousVisibility}" AutomationProperties.LiveSetting="Polite"
+                                   Text="{Binding [WpfCanvas.SmartMask.History.KeptPrevious], Source={x:Static local:WpfLocalizationViewModel.Instance}}"
+                                   FontFamily="{DynamicResource UiFontFamily}" FontSize="12" Foreground="#FF9970"
+                                   LineHeight="18" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" />
                         <ScrollViewer x:Name="CanvasSmartMaskPromptScrollViewer"
-                                      Grid.Row="1"
+                                      Grid.Row="2"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
                             <StackPanel>
                                 <TextBlock Text="{Binding SmartMaskPointInstructionText}"
                                            Foreground="{DynamicResource RecipeMutedTextBrush}"
                                            FontFamily="{DynamicResource UiFontFamily}"
-                                           FontSize="12"
-                                           TextWrapping="Wrap"
-                                           Margin="0,8,0,8" />
-                                <Grid>
+                                           FontSize="12" TextWrapping="Wrap" Margin="0,2,0,8"
+                                           Visibility="{Binding SmartMaskInstructionVisibility}" />
+                                <Grid Margin="0,6,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <ToggleButton Style="{StaticResource SmartMaskReferenceModeButtonStyle}"
+                                    <ToggleButton Style="{StaticResource SmartMaskReferenceModeButtonStyle}" Margin="0,0,3,0"
                                                   IsChecked="{Binding IsPositiveSmartMaskPointMode, Mode=OneWay}"
                                                   IsEnabled="{Binding IsSmartMaskPointActionEnabled}"
                                                   AutomationProperties.AutomationId="CanvasSmartMaskPositivePointButton"
@@ -2281,7 +2399,7 @@
                                         <TextBlock Text="{Binding Tag.LanguageViewModel[WpfCanvas.SmartMask.Candidate.Include], ElementName=CanvasPanelRoot}" HorizontalAlignment="Center" />
                                     </ToggleButton>
                                     <ToggleButton Grid.Column="1"
-                                                  Style="{StaticResource SmartMaskReferenceModeButtonStyle}"
+                                                  Style="{StaticResource SmartMaskReferenceModeButtonStyle}" Margin="3,0,0,0"
                                                   IsChecked="{Binding IsNegativeSmartMaskPointMode, Mode=OneWay}"
                                                   IsEnabled="{Binding IsSmartMaskPointActionEnabled}"
                                                   AutomationProperties.AutomationId="CanvasSmartMaskNegativePointButton"
@@ -2289,6 +2407,59 @@
                                         <TextBlock Text="{Binding Tag.LanguageViewModel[WpfCanvas.SmartMask.Candidate.Exclude], ElementName=CanvasPanelRoot}" HorizontalAlignment="Center" />
                                     </ToggleButton>
                                 </Grid>
+                                <StackPanel x:Name="CanvasSmartMaskHistory" Margin="0,6,0,0" Visibility="{Binding SmartMaskHistoryVisibility}"
+                                            TextElement.FontFamily="{DynamicResource UiFontFamily}" TextElement.FontSize="12"
+                                            TextElement.Foreground="{DynamicResource RecipeTextBrush}">
+                                    <Grid x:Name="CanvasSmartMaskVariants" Margin="0,0,0,6" Visibility="{Binding SmartMaskVariantsVisibility}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <RadioButton x:Name="CanvasSmartMaskStandard" Margin="0,0,3,0"
+                                                     Style="{StaticResource SmartMaskReferenceModeButtonStyle}"
+                                                     AutomationProperties.AutomationId="CanvasSmartMaskStandard"
+                                                     Command="{Binding StandardSmartMaskCommand}"
+                                                     IsChecked="{Binding IsStandardSmartMask, Mode=OneWay}"
+                                                     Content="{Binding [WpfCanvas.SmartMask.History.Standard], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                                        <RadioButton x:Name="CanvasSmartMaskAlternative" Grid.Column="1" Margin="3,0,0,0"
+                                                     Style="{StaticResource SmartMaskReferenceModeButtonStyle}"
+                                                     AutomationProperties.AutomationId="CanvasSmartMaskAlternative"
+                                                     Command="{Binding AlternativeSmartMaskCommand}"
+                                                     IsChecked="{Binding IsAlternativeSmartMask, Mode=OneWay}"
+                                                     Content="{Binding [WpfCanvas.SmartMask.History.Alternative], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                                    </Grid>
+                                    <Grid Height="24">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="72" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="CanvasSmartMaskPreviousCorrection" Style="{StaticResource RecipeSecondaryButtonStyle}"
+                                                AutomationProperties.AutomationId="CanvasSmartMaskPreviousCorrection"
+                                                Command="{Binding PreviousSmartMaskCorrectionCommand}" MinHeight="24" Padding="4,2" FontSize="12"
+                                                Content="{Binding [WpfCanvas.SmartMask.History.Previous], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                                        <TextBlock x:Name="CanvasSmartMaskCorrectionPosition" Grid.Column="1" Margin="6,0"
+                                                   Text="{Binding SmartMaskCorrectionPositionText}" TextAlignment="Center"
+                                                   VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                        <Button x:Name="CanvasSmartMaskNextCorrection" Grid.Column="2" Style="{StaticResource RecipeSecondaryButtonStyle}"
+                                                AutomationProperties.AutomationId="CanvasSmartMaskNextCorrection"
+                                                Command="{Binding NextSmartMaskCorrectionCommand}" MinHeight="24" Padding="4,2" FontSize="12"
+                                                Content="{Binding [WpfCanvas.SmartMask.History.Next], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                                    </Grid>
+                                    <WrapPanel x:Name="CanvasSmartMaskDifference" Margin="0,6,0,0" HorizontalAlignment="Center"
+                                               Visibility="{Binding SmartMaskDifferenceVisibility}">
+                                        <StackPanel Orientation="Horizontal" Height="18" Margin="0,0,8,0">
+                                            <Ellipse Width="5" Height="5" Fill="#52DFCA" Margin="2,2,5,0" />
+                                            <TextBlock x:Name="CanvasSmartMaskAddedPixels" Text="{Binding SmartMaskAddedPixelsText}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Height="18" Margin="8,0,0,0">
+                                            <Ellipse Width="5" Height="5" Fill="#FF9970" Margin="2,2,5,0" />
+                                            <TextBlock x:Name="CanvasSmartMaskRemovedPixels" Text="{Binding SmartMaskRemovedPixelsText}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </WrapPanel>
+                                </StackPanel>
                                 <TextBlock Text="{Binding SmartMaskPromptSummaryText}"
                                            Foreground="{DynamicResource RecipeMutedTextBrush}"
                                            FontFamily="{DynamicResource UiFontFamily}"
@@ -2371,7 +2542,7 @@
                                 </DockPanel>
                             </StackPanel>
                         </ScrollViewer>
-                        <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <Grid Grid.Row="3" Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -2382,6 +2553,7 @@
                                        Style="{StaticResource CanvasToolContextPrimaryButtonStyle}" FontSize="13"
                                        IsEnabled="{Binding IsApplySmartMaskCandidateEnabled}"
                                        AutomationProperties.AutomationId="CanvasSmartMaskApplyCandidateButton"
+                                       AutomationProperties.Name="{Binding SmartMaskApplyActionText}"
                                        Command="{Binding ApplySmartMaskCandidateCommand}">
                                 <TextBlock Text="{Binding SmartMaskApplyActionText}"
                                            HorizontalAlignment="Center" />
@@ -2390,8 +2562,9 @@
                                        MinHeight="32"
                                        MinWidth="70"
                                        Style="{StaticResource CanvasToolContextButtonStyle}" FontSize="13"
-                                       IsEnabled="{Binding IsSmartMaskPointActionEnabled}"
+                                       IsEnabled="{Binding IsSmartMaskResetEnabled}"
                                        AutomationProperties.AutomationId="CanvasSmartMaskClearPointsButton"
+                                       AutomationProperties.Name="{Binding SmartMaskResetActionText}"
                                        Command="{Binding ClearSmartMaskPointsCommand}">
                                 <TextBlock Text="{Binding SmartMaskResetActionText}"
                                            HorizontalAlignment="Center" />
@@ -2807,6 +2980,22 @@
                             </ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                     </ListBox>
+                    <ui:Button x:Name="CanvasShapeOpen" Style="{StaticResource CanvasCommandButtonStyle}"
+                               Command="{Binding DataContext.C3DReviewViewModel.Shapes.OpenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                               Width="39" Height="46" MinHeight="46" Margin="0,0,0,4" Padding="0" HorizontalAlignment="Center"
+                               Background="Transparent" BorderBrush="Transparent"
+                               AutomationProperties.Name="{Binding [WpfImageShape.Open], Source={x:Static local:WpfLocalizationViewModel.Instance}}">
+                        <StackPanel Width="37">
+                            <Viewbox Width="18" Height="18">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M3 10L17 4L21 14L7 20Z" StrokeThickness="1.8" StrokeLineJoin="Round"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock FontSize="10" TextAlignment="Center" Margin="0,2,0,0"
+                                       Text="{Binding [WpfImageShape.Open], Source={x:Static local:WpfLocalizationViewModel.Instance}}" />
+                        </StackPanel>
+                    </ui:Button>
                     <StackPanel x:Name="CanvasRailCommands" Margin="0,4,0,0">
                         <ui:Button x:Name="CanvasUndoAnnotationButton"
                                    Style="{StaticResource CanvasCommandButtonStyle}"

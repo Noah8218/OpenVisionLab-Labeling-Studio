@@ -40,6 +40,15 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
+    <DockPanel>
+        <Border x:Name="PreviousEvaluationNotice" DockPanel.Dock="Top" Padding="20,7"
+                Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource RecipeBorderBrush}" BorderThickness="0,0,0,1"
+                Visibility="{Binding HasPreviousEvaluation, Converter={StaticResource ComparisonBooleanToVisibility}}"
+                AutomationProperties.AutomationId="PreviousEvaluationNotice"
+                AutomationProperties.Name="{Binding PreviousEvaluationText}" AutomationProperties.LiveSetting="Polite">
+            <TextBlock Style="{StaticResource ComparisonCaptionStyle}" Foreground="{DynamicResource PrimaryTextBrush}"
+                       Text="{Binding PreviousEvaluationText}" />
+        </Border>
     <Grid Margin="20,16">
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
         <!-- The page scrolls when the window is shorter than the content (v2 prototype: image pair at least 400 px); otherwise it fills the view. -->
@@ -326,7 +335,10 @@
             </Grid>
             <Border x:Name="ComparisonPairEmptyState" Margin="0,0,12,0" Padding="16,28" CornerRadius="8" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrushDark}" BorderThickness="1">
                 <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding HasComparablePair}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></Border.Style>
-                <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Language[WpfComparisonWorkspace.PairUnavailable]}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" /><TextBlock Text="{Binding OperationStatus}" Style="{StaticResource ComparisonCaptionStyle}" TextAlignment="Center" /></StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="ComparisonPairUnavailableReason" Text="{Binding PairUnavailableText}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" />
+                    <TextBlock Text="{Binding OperationStatus}" Style="{StaticResource ComparisonCaptionStyle}" TextAlignment="Center" />
+                </StackPanel>
             </Border>
             <Border Grid.Column="1" Visibility="{Binding HasComparablePair, Converter={StaticResource ComparisonBooleanToVisibility}}" CornerRadius="8" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrushDark}" BorderThickness="1">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="14,12">
@@ -338,7 +350,45 @@
                         <TextBlock Grid.Row="2" Text="{Binding Language[WpfComparisonWorkspace.Extras]}" Margin="8,7" /><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding BaselineExtras}" TextAlignment="Right" Margin="8,7" /><TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding CandidateExtras}" TextAlignment="Right" Margin="8,7" />
                         <TextBlock Grid.Row="3" Text="{Binding Language[WpfComparisonWorkspace.Takt]}" Margin="8,7" /><TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding BaselineTakt}" TextAlignment="Right" Margin="8,7" /><TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding CandidateTakt}" TextAlignment="Right" Margin="8,7" />
                     </Grid>
-                    <Button x:Name="WorkspaceAdoptModelButton" Height="30" MinHeight="30" Padding="10,5" Margin="0,14,0,0" Style="{StaticResource RecipePrimaryButtonStyle}" Command="{Binding AdoptModelCommand}" Content="{Binding Language[WpfComparisonWorkspace.Adopt]}" />
+                    <Button x:Name="WorkspaceAdoptModelButton" Height="30" MinHeight="30" Padding="10,5" Margin="0,14,0,0"
+                            Command="{Binding AdoptModelCommand}" Content="{Binding Language[WpfComparisonWorkspace.Adopt]}"
+                            AutomationProperties.HelpText="{Binding AdoptionBlockedReason}" ToolTipService.ShowOnDisabled="True">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource RecipePrimaryButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCurrentInspectionSelection}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding HasAdoptionBlockedReason}" Value="True">
+                                        <Setter Property="ToolTip" Value="{Binding AdoptionBlockedReason}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <TextBlock x:Name="ComparisonAdoptionBlockedReason" Text="{Binding AdoptionBlockedReason}" Margin="0,6,0,0"
+                               Foreground="{DynamicResource RecipeTextBrush}" TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource ComparisonCaptionStyle}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding HasAdoptionBlockedReason}" Value="True" />
+                                            <Condition Binding="{Binding IsCurrentInspectionSelection}" Value="False" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Border x:Name="ComparisonCurrentInspectionNotice" Margin="0,14,0,0" Padding="8,1" CornerRadius="10.7" BorderThickness="1"
+                            Background="{DynamicResource DatasetReadyBrush}" BorderBrush="{DynamicResource DatasetReadyBorderBrush}"
+                            Visibility="{Binding IsCurrentInspectionSelection, Converter={StaticResource ComparisonBooleanToVisibility}}">
+                        <TextBlock Style="{StaticResource ComparisonCaptionStyle}" Foreground="{DynamicResource DatasetReadyTextBrush}"
+                                   TextAlignment="Left" Text="{Binding Language[WpfComparisonWorkspace.AdoptCurrent]}" />
+                    </Border>
                     <TextBlock Text="{Binding BaselinePartTestText, StringFormat='A · {0}'}" TextWrapping="Wrap" Margin="0,8,0,0" Style="{StaticResource ComparisonCaptionStyle}" />
                     <TextBlock Text="{Binding CandidatePartTestText, StringFormat='B · {0}'}" TextWrapping="Wrap" Margin="0,6,0,0" Style="{StaticResource ComparisonCaptionStyle}" />
                     <Button MinHeight="30" Padding="10,5" Margin="0,8,0,0" Style="{StaticResource RecipeQuietButtonStyle}" Command="{Binding ShowCandidateRuleCommand}" Content="{Binding Language[WpfComparisonWorkspace.RuleCandidateLink]}" />
@@ -414,12 +464,29 @@
                             Command="{Binding DataContext.OpenDecisionErrorImageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                         <Button.Style><Style TargetType="Button" BasedOn="{StaticResource RecipeQuietButtonStyle}">
                             <Setter Property="Background" Value="{DynamicResource InputBrush}" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="2" />
-                            <Style.Triggers><MultiTrigger><MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True" /><Condition Property="IsEnabled" Value="True" /></MultiTrigger.Conditions><Setter Property="BorderBrush" Value="{DynamicResource RecipeButtonHoverBorderBrush}" /></MultiTrigger><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource RecipeFocusBrush}" /></Trigger></Style.Triggers>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsReviewed}" Value="True">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource RecipeSelectedBorderBrush}" />
+                                </DataTrigger>
+                                <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True" /><Condition Property="IsEnabled" Value="True" /></MultiTrigger.Conditions><Setter Property="BorderBrush" Value="{DynamicResource RecipeButtonHoverBorderBrush}" /></MultiTrigger><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource RecipeFocusBrush}" /></Trigger></Style.Triggers>
                         </Style></Button.Style>
                         <Grid Width="96" Height="64" Background="{DynamicResource RecipeButtonBrush}"><Grid.Clip><RectangleGeometry Rect="0,0,96,64" RadiusX="4" RadiusY="4" /></Grid.Clip>
                             <Image Source="{Binding ThumbnailSource}" Width="96" Height="64" Stretch="Uniform" />
-                            <Border VerticalAlignment="Bottom" HorizontalAlignment="Right" Background="#46202AD9" CornerRadius="4" Padding="5,0">
-                                <TextBlock Text="{Binding Caption}" MaxWidth="84" FontSize="10" LineHeight="14.5" LineStackingStrategy="BlockLineHeight" Foreground="#FFC4C4" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            <Border VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,3,3" CornerRadius="4" Padding="5,0">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="#D946202A" />
+                                        <Setter Property="TextElement.Foreground" Value="#FFC4C4" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsMiss}" Value="True">
+                                                <Setter Property="Background" Value="#D95A4513" />
+                                                <Setter Property="TextElement.Foreground" Value="#FFE2A6" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding ShortCaption}" MaxWidth="84" FontSize="10" LineHeight="14.5"
+                                           LineStackingStrategy="BlockLineHeight" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                             </Border>
                         </Grid>
                     </Button>
@@ -478,4 +545,5 @@
             </Border>
         </Grid>
     </Grid>
+    </DockPanel>
 </UserControl>

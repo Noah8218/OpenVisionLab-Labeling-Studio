@@ -1,0 +1,249 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "Labeling.ThreeDHost/0.4.4": {
+        "dependencies": {
+          "OpenCvSharp.Blob": "1.0.0.0",
+          "OpenCvSharp": "1.0.0.0",
+          "OpenVisionLab.Compute": "3.0.0.0",
+          "OpenVisionLab.Core": "3.0.0.0",
+          "OpenVisionLab.Localization": "0.9.0.0",
+          "OpenVisionLab.ThreeD.Core": "0.9.0.0",
+          "OpenVisionLab.ThreeD.Data": "0.9.0.0",
+          "OpenVisionLab.ThreeD.Presentation": "0.9.0.0",
+          "OpenVisionLab.ThreeD.Tools": "0.9.0.0",
+          "OpenVisionLab.ThreeD.Viewer": "0.9.0.0",
+          "OpenVisionLab.Vision2D": "3.0.0.0",
+          "OpenVisionLab.Vision3D": "3.0.0.0",
+          "SharpGL": "3.1.1.0",
+          "SharpGL.SceneGraph": "3.1.1.0",
+          "SharpGL.WPF": "3.1.1.0",
+          "Unofficial.laszip.netstandard": "5.6.0.0"
+        },
+        "runtime": {
+          "Labeling.ThreeDHost.dll": {}
+        }
+      },
+      "OpenCvSharp.Blob/1.0.0.0": {
+        "runtime": {
+          "OpenCvSharp.Blob.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "OpenCvSharp/1.0.0.0": {
+        "runtime": {
+          "OpenCvSharp.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.Compute/3.0.0.0": {
+        "runtime": {
+          "OpenVisionLab.Compute.dll": {
+            "assemblyVersion": "3.0.0.0",
+            "fileVersion": "3.3.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.Core/3.0.0.0": {
+        "runtime": {
+          "OpenVisionLab.Core.dll": {
+            "assemblyVersion": "3.0.0.0",
+            "fileVersion": "3.0.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.Localization/0.9.0.0": {
+        "runtime": {
+          "OpenVisionLab.Localization.dll": {
+            "assemblyVersion": "0.9.0.0",
+            "fileVersion": "0.9.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.ThreeD.Core/0.9.0.0": {
+        "runtime": {
+          "OpenVisionLab.ThreeD.Core.dll": {
+            "assemblyVersion": "0.9.0.0",
+            "fileVersion": "0.9.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.ThreeD.Data/0.9.0.0": {
+        "runtime": {
+          "OpenVisionLab.ThreeD.Data.dll": {
+            "assemblyVersion": "0.9.0.0",
+            "fileVersion": "0.9.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.ThreeD.Presentation/0.9.0.0": {
+        "runtime": {
+          "OpenVisionLab.ThreeD.Presentation.dll": {
+            "assemblyVersion": "0.9.0.0",
+            "fileVersion": "0.9.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.ThreeD.Tools/0.9.0.0": {
+        "runtime": {
+          "OpenVisionLab.ThreeD.Tools.dll": {
+            "assemblyVersion": "0.9.0.0",
+            "fileVersion": "0.9.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.ThreeD.Viewer/0.9.0.0": {
+        "runtime": {
+          "OpenVisionLab.ThreeD.Viewer.dll": {
+            "assemblyVersion": "0.9.0.0",
+            "fileVersion": "0.9.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.Vision2D/3.0.0.0": {
+        "runtime": {
+          "OpenVisionLab.Vision2D.dll": {
+            "assemblyVersion": "3.0.0.0",
+            "fileVersion": "3.0.0.0"
+          }
+        }
+      },
+      "OpenVisionLab.Vision3D/3.0.0.0": {
+        "runtime": {
+          "OpenVisionLab.Vision3D.dll": {
+            "assemblyVersion": "3.0.0.0",
+            "fileVersion": "3.3.0.0"
+          }
+        }
+      },
+      "SharpGL/3.1.1.0": {
+        "runtime": {
+          "SharpGL.dll": {
+            "assemblyVersion": "3.1.1.0",
+            "fileVersion": "3.1.1.0"
+          }
+        }
+      },
+      "SharpGL.SceneGraph/3.1.1.0": {
+        "runtime": {
+          "SharpGL.SceneGraph.dll": {
+            "assemblyVersion": "3.1.1.0",
+            "fileVersion": "3.1.1.0"
+          }
+        }
+      },
+      "SharpGL.WPF/3.1.1.0": {
+        "runtime": {
+          "SharpGL.WPF.dll": {
+            "assemblyVersion": "3.1.1.0",
+            "fileVersion": "3.1.1.0"
+          }
+        }
+      },
+      "Unofficial.laszip.netstandard/5.6.0.0": {
+        "runtime": {
+          "Unofficial.laszip.netstandard.dll": {
+            "assemblyVersion": "5.6.0.0",
+            "fileVersion": "5.6.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Labeling.ThreeDHost/0.4.4": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenCvSharp.Blob/1.0.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenCvSharp/1.0.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.Compute/3.0.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.Core/3.0.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.Localization/0.9.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.ThreeD.Core/0.9.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.ThreeD.Data/0.9.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.ThreeD.Presentation/0.9.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.ThreeD.Tools/0.9.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.ThreeD.Viewer/0.9.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.Vision2D/3.0.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "OpenVisionLab.Vision3D/3.0.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "SharpGL/3.1.1.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "SharpGL.SceneGraph/3.1.1.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "SharpGL.WPF/3.1.1.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Unofficial.laszip.netstandard/5.6.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

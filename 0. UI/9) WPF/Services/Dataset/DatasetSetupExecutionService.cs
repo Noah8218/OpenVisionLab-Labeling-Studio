@@ -11,7 +11,8 @@ namespace MvcVisionSystem
         InvalidRecipeMetadata,
         DuplicateOutputRoot,
         SamplePreset,
-        RecipePersistence
+        RecipePersistence,
+        DuplicateRecipeName
     }
 
     public sealed class WpfDatasetSetupExecutionResult
@@ -104,6 +105,16 @@ namespace MvcVisionSystem
                 return result;
             }
 
+            // SaveConfiguration resolves its path from the active application profile.
+            string persistenceRoot = ProjectRecipeService.GetRecipeRootDirectory();
+            if (!pathService.CanUseRecipeNameForNewDataset(recipeName, persistenceRoot)
+                || (!DatasetSetupPathService.PathsEqual(recipeRootPath, persistenceRoot)
+                    && !pathService.CanUseRecipeNameForNewDataset(recipeName, recipeRootPath)))
+            {
+                result.Failure = WpfDatasetSetupExecutionFailure.DuplicateRecipeName;
+                return result;
+            }
+
             string outputRootPath = string.IsNullOrWhiteSpace(request.OutputRootPath)
                 ? pathService.ResolveOutputRoot(recipeName, defaultOutputRootPath, recipeRootPath)
                 : request.OutputRootPath.Trim();
@@ -114,6 +125,57 @@ namespace MvcVisionSystem
                 return result;
             }
 
+            string recipeDirectory = ProjectRecipeService.BuildConfigDirectory(persistenceRoot, recipeName);
+            string stagingDirectory = Path.Combine(persistenceRoot, ".new-recipe-" + Guid.NewGuid().ToString("N"));
+            bool reserved = false;
+            try
+            {
+                Directory.CreateDirectory(stagingDirectory);
+                // Same-volume move cannot replace an existing recipe directory on Windows.
+                Directory.Move(stagingDirectory, recipeDirectory);
+                reserved = true;
+            }
+            catch (IOException ex)
+            {
+                result.Failure = pathService.CanUseRecipeNameForNewDataset(recipeName, persistenceRoot)
+                    ? WpfDatasetSetupExecutionFailure.RecipePersistence
+                    : WpfDatasetSetupExecutionFailure.DuplicateRecipeName;
+                result.PersistenceError = ex.Message;
+                return result;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                result.Failure = WpfDatasetSetupExecutionFailure.RecipePersistence;
+                result.PersistenceError = ex.Message;
+                return result;
+            }
+            finally
+            {
+                if (!reserved)
+                {
+                    RemoveEmptyDirectory(stagingDirectory);
+                }
+            }
+
+            bool succeeded = false;
+            try
+            {
+                CreateDataset(request, recipeName, outputRootPath, result);
+                succeeded = result.Succeeded;
+                return result;
+            }
+            finally
+            {
+                if (!succeeded)
+                {
+                    RemoveEmptyDirectory(recipeDirectory);
+                }
+            }
+        }
+
+        private void CreateDataset(
+            WpfDatasetSetupRequest request, string recipeName, string outputRootPath, WpfDatasetSetupExecutionResult result)
+        {
             var data = new LabelingProjectData();
             data.ProjectSettings.EnsureDefaults();
             // The engine is set before path defaults so an Ultralytics recipe does not start with YOLOv5 paths.
@@ -135,7 +197,7 @@ namespace MvcVisionSystem
             {
                 result.Failure = WpfDatasetSetupExecutionFailure.SamplePreset;
                 result.SampleError = sampleError;
-                return result;
+                return;
             }
 
             string imageRootPath = Directory.Exists(request.ImageRootPath)
@@ -154,7 +216,7 @@ namespace MvcVisionSystem
             {
                 result.Failure = WpfDatasetSetupExecutionFailure.RecipePersistence;
                 result.PersistenceError = saveResult.ErrorMessage;
-                return result;
+                return;
             }
 
             result.RecipeName = recipeName;
@@ -164,7 +226,19 @@ namespace MvcVisionSystem
             result.ManifestPath = LabelingDatasetManifestService.GetManifestPath(recipeName);
             result.SampleResult = sampleResult;
             result.Data = data;
-            return result;
+        }
+
+        private static void RemoveEmptyDirectory(string path)
+        {
+            try
+            {
+                Directory.Delete(path, recursive: false);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // Preserve any files present and keep the original setup result.
+                System.Diagnostics.Debug.WriteLine(ex.Message);
+            }
         }
     }
 

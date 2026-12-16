@@ -29,6 +29,28 @@ class TensorRunner(Protocol):
     def infer(self, tensor: np.ndarray) -> np.ndarray: ...
 
 
+class OpenCvDnnRunner:
+    """Run a single-head FP32 ONNX model with the OpenCV CPU backend."""
+
+    name = "opencv-dnn-cpu"
+    input_dtype = np.float32
+
+    def __init__(self, onnx_path: str):
+        import cv2
+
+        self.net = cv2.dnn.readNetFromONNX(onnx_path)
+        self.net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
+        self.net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
+        outputs = self.net.getUnconnectedOutLayersNames()
+        if len(outputs) != 1:
+            raise ValueError(f"OpenCV CPU requires one ONNX output, got {len(outputs)}")
+        self.output_name = outputs[0]
+
+    def infer(self, tensor: np.ndarray) -> np.ndarray:
+        self.net.setInput(tensor)
+        return self.net.forward(self.output_name)
+
+
 class OrtRunner:
     def __init__(self, onnx_path: str, provider: str = "cpu", intra_op_threads: int | None = None, use_tf32: bool = False):
         import onnxruntime as ort
@@ -109,13 +131,14 @@ class Detector:
         self.spec = spec
         self.runner = runner
 
-    def detect(self, image_bgr: np.ndarray) -> tuple[Detections, StageTimes]:
+    def detect(self, image_bgr: np.ndarray, *, conf: float | None = None) -> tuple[Detections, StageTimes]:
         t0 = time.perf_counter()
         tensor, info = preprocess(image_bgr, self.spec.input_hw, dtype=self.runner.input_dtype, pad_value=int(self.spec.letterbox["pad_value"]))
         t1 = time.perf_counter()
         raw = self.runner.infer(tensor)
         t2 = time.perf_counter()
-        detections = decode(raw, self.spec.num_classes, self.spec.nms, info)
+        nms_cfg = self.spec.nms if conf is None else {**self.spec.nms, "conf": conf}
+        detections = decode(raw, self.spec.num_classes, nms_cfg, info)
         t3 = time.perf_counter()
         return detections, StageTimes((t1 - t0) * 1e3, (t2 - t1) * 1e3, (t3 - t2) * 1e3)
 
@@ -134,12 +157,12 @@ class UltralyticsReference:
         self.rect = rect
         self.name = f"ultralytics:{weights.rsplit('.', 1)[-1]}{':rect' if rect else ''}"
 
-    def detect(self, image_bgr: np.ndarray) -> Detections:
+    def detect(self, image_bgr: np.ndarray, *, conf: float | None = None) -> Detections:
         nms_cfg = self.spec.nms
         result = self.model.predict(
             source=image_bgr,
             imgsz=list(self.spec.input_hw),
-            conf=float(nms_cfg["conf"]),
+            conf=float(nms_cfg["conf"]) if conf is None else conf,
             iou=float(nms_cfg["iou"]),
             max_det=int(nms_cfg["max_det"]),
             agnostic_nms=bool(nms_cfg["agnostic"]),

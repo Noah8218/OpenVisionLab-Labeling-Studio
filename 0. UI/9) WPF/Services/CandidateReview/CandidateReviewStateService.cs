@@ -25,6 +25,8 @@ namespace MvcVisionSystem
 
         public bool HasPendingCandidates => pendingCandidates.Count > 0;
 
+        internal int PendingResultVersion { get; private set; }
+
         public InferenceResultReviewEntry LabelingTransferEntry { get; private set; }
 
         public YoloWorkerSmokeCandidate GetPendingCandidateAt(int index)
@@ -35,6 +37,7 @@ namespace MvcVisionSystem
 
         public int LoadPendingCandidates(IEnumerable<YoloWorkerSmokeCandidate> candidates, bool clearConfirmed)
         {
+            PendingResultVersion++;
             LabelingTransferEntry = null;
             pendingCandidates.Clear();
             if (clearConfirmed)
@@ -98,6 +101,7 @@ namespace MvcVisionSystem
 
         public void ClearAll()
         {
+            PendingResultVersion++;
             LabelingTransferEntry = null;
             pendingCandidates.Clear();
             confirmedCandidates.Clear();
@@ -105,6 +109,7 @@ namespace MvcVisionSystem
 
         public int ClearPendingCandidates()
         {
+            PendingResultVersion++;
             int removedCount = pendingCandidates.Count;
             pendingCandidates.Clear();
             return removedCount;

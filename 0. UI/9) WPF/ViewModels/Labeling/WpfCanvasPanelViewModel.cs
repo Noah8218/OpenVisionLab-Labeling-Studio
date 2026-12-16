@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Input;
 using MvcVisionSystem.Yolo;
 using OpenVisionLab;
@@ -151,7 +152,7 @@ namespace MvcVisionSystem
         private WpfAnnotationToolItem deleteAnnotationTool;
         private bool isExecutingDeleteAnnotation;
         private bool isAnnotationSaveEnabled;
-        private string saveAndNextGuidanceText = string.Empty;
+        private (string Text, string LocalizationKey, string FileName) saveAndNextGuidance = (string.Empty, null, null);
         private bool isNoObjectCompletionEnabled;
         private bool isNoObjectSelected;
         private Action<bool> noObjectSelectionChanged = _ => { };
@@ -168,7 +169,6 @@ namespace MvcVisionSystem
         private int polygonProgressPointCount;
         private double polygonProgressHorizontalOffset = 54;
         private Action<int> brushSizeChanged = NoOpBrushSizeChanged;
-        private string smartMaskConfidenceText = "신뢰도 —";
         private System.Windows.Visibility maskBrushControlVisibility = System.Windows.Visibility.Collapsed;
         private System.Windows.Visibility maskEraserScopeVisibility = System.Windows.Visibility.Collapsed;
         private ICommand fitCommand = new RelayCommand(NoOpCommand);
@@ -197,6 +197,8 @@ namespace MvcVisionSystem
         private ICommand redoAnnotationCommand = new RelayCommand(NoOpCommand);
         private ICommand deleteAnnotationCommand = new RelayCommand(NoOpCommand, () => false);
         private ICommand importPreviousLabelsCommand = new RelayCommand(NoOpCommand);
+        private (bool Visible, bool Allowed) previousBoxAvailability;
+        private (bool Searching, bool HasPreview) previousBoxState;
         private ICommand saveAnnotationCommand = new RelayCommand(NoOpCommand);
         private ICommand saveAndNextAnnotationCommand = new RelayCommand(NoOpCommand);
         private ICommand completeNoObjectCommand = new RelayCommand(NoOpCommand);
@@ -210,12 +212,18 @@ namespace MvcVisionSystem
         private ICommand addPositiveSmartMaskPointCommand = new RelayCommand(NoOpCommand);
         private ICommand addNegativeSmartMaskPointCommand = new RelayCommand(NoOpCommand);
         private ICommand undoSmartMaskPointCommand = new RelayCommand(NoOpCommand);
-        private ICommand clearSmartMaskPointsCommand = new RelayCommand(NoOpCommand);
+        private ICommand clearSmartMaskPointsCommand = new RelayCommand(NoOpCommand, () => false);
+        private SmartMaskApplyAction smartMaskApplyAction;
+        private SmartMaskResetAction? smartMaskResetAction;
         private ICommand cancelSmartMaskGenerationCommand = new RelayCommand(NoOpCommand);
-        private ICommand applySmartMaskCandidateCommand = new RelayCommand(NoOpCommand);
+        private ICommand applySmartMaskCandidateCommand = new RelayCommand(NoOpCommand, () => false);
         private ICommand nextSmartMaskInstanceCommand = new RelayCommand(NoOpCommand);
         private ICommand showInitialSmartMaskCandidateCommand = new RelayCommand(NoOpCommand);
         private ICommand showLatestSmartMaskCandidateCommand = new RelayCommand(NoOpCommand);
+        private (int Index, int Count, int Added, int Removed, bool KeptPrevious, bool CanNavigate, bool HasPair, bool Alternative) correctionHistory;
+        private (bool Available, bool Local, bool Enabled) correctionScope;
+        private (bool Available, bool Enabled) redrawEdge;
+        private bool isSmartMaskRedrawEdge;
         private ICommand undoSmartMaskCandidateEditCommand = new RelayCommand(NoOpCommand);
         private ICommand redoSmartMaskCandidateEditCommand = new RelayCommand(NoOpCommand);
         private ICommand addSmartMaskCandidateRegionCommand = new RelayCommand(NoOpCommand);
@@ -518,6 +526,7 @@ namespace MvcVisionSystem
                     ? annotationToolSelectionWorkflow.ClearSelectedTool()
                     : annotationToolSelectionWorkflow.SetSelectedTool(value.Tool);
                 ApplyAnnotationToolSelectionState(snapshot);
+                NotifySmartMaskRedrawEdgeState();
             }
         }
 
@@ -655,6 +664,12 @@ namespace MvcVisionSystem
         public ICommand NextSmartMaskInstanceCommand => nextSmartMaskInstanceCommand;
         public ICommand ShowInitialSmartMaskCandidateCommand => showInitialSmartMaskCandidateCommand;
         public ICommand ShowLatestSmartMaskCandidateCommand => showLatestSmartMaskCandidateCommand;
+        public ICommand StandardSmartMaskCommand { get; private set; } = new RelayCommand(NoOpCommand, () => false);
+        public ICommand AlternativeSmartMaskCommand { get; private set; } = new RelayCommand(NoOpCommand, () => false);
+        public ICommand PreviousSmartMaskCorrectionCommand { get; private set; } = new RelayCommand(NoOpCommand, () => false);
+        public ICommand NextSmartMaskCorrectionCommand { get; private set; } = new RelayCommand(NoOpCommand, () => false);
+        public ICommand FullSmartMaskCorrectionCommand { get; private set; } = new RelayCommand(NoOpCommand, () => false);
+        public ICommand LocalSmartMaskCorrectionCommand { get; private set; } = new RelayCommand(NoOpCommand, () => false);
         public ICommand UndoSmartMaskCandidateEditCommand => undoSmartMaskCandidateEditCommand;
         public ICommand RedoSmartMaskCandidateEditCommand => redoSmartMaskCandidateEditCommand;
         public ICommand AddSmartMaskCandidateRegionCommand => addSmartMaskCandidateRegionCommand;
@@ -865,18 +880,89 @@ namespace MvcVisionSystem
         public string SmartMaskCandidateComparisonText
             => smartMaskPresentationWorkflow.GetSnapshot().CandidateComparisonText;
 
+        public System.Windows.Visibility SmartMaskInstructionVisibility
+            => correctionHistory.Count == 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        public System.Windows.Visibility SmartMaskHistoryVisibility
+            => correctionHistory.Count > 1 || correctionHistory.HasPair ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        public System.Windows.Visibility SmartMaskVariantsVisibility
+            => correctionHistory.HasPair ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        public bool IsStandardSmartMask => correctionHistory.HasPair && !correctionHistory.Alternative;
+        public bool IsAlternativeSmartMask => correctionHistory.HasPair && correctionHistory.Alternative;
+
+        private bool CanShowSmartMaskRedrawEdge
+            => redrawEdge.Available && SelectedAnnotationTool?.Tool == WpfAnnotationTool.Polygon;
+
+        public System.Windows.Visibility SmartMaskRedrawEdgeVisibility
+            => CanShowSmartMaskRedrawEdge ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        public bool IsSmartMaskRedrawEdgeEnabled => CanShowSmartMaskRedrawEdge && redrawEdge.Enabled;
+
+        public bool IsSmartMaskRedrawEdge
+        {
+            get => isSmartMaskRedrawEdge;
+            set
+            {
+                if (IsSmartMaskRedrawEdgeEnabled)
+                    SetProperty(ref isSmartMaskRedrawEdge, value);
+            }
+        }
+
+        public System.Windows.Visibility SmartMaskCorrectionScopeVisibility
+            => correctionScope.Available && !CanShowSmartMaskRedrawEdge
+                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        public bool IsFullSmartMaskCorrection => correctionScope.Available && !correctionScope.Local;
+        public bool IsLocalSmartMaskCorrection => correctionScope.Available && correctionScope.Local;
+
+        public System.Windows.Visibility SmartMaskDifferenceVisibility
+            => correctionHistory.Index > 0 && correctionHistory.Added >= 0 && correctionHistory.Removed >= 0
+                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        public System.Windows.Visibility SmartMaskKeptPreviousVisibility
+            => correctionHistory.KeptPrevious ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        public string SmartMaskCorrectionPositionText
+            => correctionHistory.Count == 0 ? string.Empty : $"{correctionHistory.Index + 1} · {correctionHistory.Count}";
+
+        public string SmartMaskAddedPixelsText
+            => correctionHistory.Added < 0 ? string.Empty : string.Format(T("WpfCanvas.SmartMask.History.Added"), correctionHistory.Added);
+
+        public string SmartMaskRemovedPixelsText
+            => correctionHistory.Removed < 0 ? string.Empty : string.Format(T("WpfCanvas.SmartMask.History.Removed"), correctionHistory.Removed);
+
         public string SmartMaskConfidenceText
-            => smartMaskConfidenceText;
+        {
+            get
+            {
+                if (IsSmartMaskCancelEnabled) return T("WpfCanvas.SmartMask.Candidate.Calculating");
+                if (correctionHistory.HasPair) return correctionHistory.Alternative ? "2 / 2" : "1 / 2";
+
+                return string.Empty;
+            }
+        }
 
         public string SmartMaskPointInstructionText
             => T("WpfCanvas.SmartMask.Candidate.Instruction");
 
-        public string SmartMaskApplyActionText
-            => IsNegativeSmartMaskPointMode
-                ? "지우기 적용  Enter"
-                : "채우기 적용  Enter";
+        public string SmartMaskApplyActionText => T(smartMaskApplyAction switch
+        {
+            SmartMaskApplyAction.ReplaceLabel => "WpfCanvas.SmartMask.Candidate.ReplaceLabel",
+            SmartMaskApplyAction.AddToLabel => "WpfCanvas.SmartMask.Candidate.AddToLabel",
+            SmartMaskApplyAction.SubtractFromLabel => "WpfCanvas.SmartMask.Candidate.SubtractFromLabel",
+            _ => "WpfCanvas.SmartMask.Candidate.ConfirmLabel"
+        });
 
-        public string SmartMaskResetActionText => "초기화  Esc";
+        public string SmartMaskResetActionText => T(CurrentSmartMaskResetAction switch
+        {
+            SmartMaskResetAction.CancelDraft => "WpfCanvas.SmartMask.Candidate.CancelDraft",
+            SmartMaskResetAction.CancelGeneration => "WpfCanvas.SmartMask.Candidate.CancelGeneration",
+            _ => "WpfCanvas.SmartMask.Candidate.ResetPoints"
+        });
+
+        public bool IsSmartMaskResetEnabled => CurrentSmartMaskResetAction != SmartMaskResetAction.None;
 
         public bool IsSmartMaskPointActionEnabled
             => smartMaskPresentationWorkflow.GetSnapshot().IsPointActionEnabled;
@@ -1114,6 +1200,19 @@ namespace MvcVisionSystem
 
         public bool IsPreviousLabelsImportEnabled => !isAnomalyImageReviewMode && IsDisplayAdjustmentEnabled && AnnotationSaveStatusKey != "LoadError";
 
+        public ICommand FindPreviousBoxCommand { get; private set; }
+        public ICommand ApplyPreviousBoxCommand { get; private set; }
+        public ICommand CancelPreviousBoxCommand { get; private set; }
+
+        public System.Windows.Visibility PreviousBoxVisibility => VisibilityOf(previousBoxAvailability.Visible);
+        public System.Windows.Visibility FindPreviousBoxVisibility => VisibilityOf(!previousBoxState.Searching && !previousBoxState.HasPreview);
+        public string FindPreviousBoxToolTip => OpenVisionLab.OpenVisionLanguageService.T(previousBoxAvailability.Allowed
+            ? "WpfCanvas.PreviousBox.Hint"
+            : "WpfCanvas.PreviousBox.FindUnavailable");
+        public System.Windows.Visibility ApplyPreviousBoxVisibility => VisibilityOf(previousBoxState.HasPreview);
+        public System.Windows.Visibility CancelPreviousBoxVisibility => VisibilityOf(previousBoxState.Searching || previousBoxState.HasPreview);
+        public System.Windows.Visibility PreviousBoxSearchingVisibility => VisibilityOf(previousBoxState.Searching);
+
         public bool IsNoObjectSelectionEnabled => IsNoObjectCompletionEnabled && AnnotationSaveStatusKey != "LoadError";
 
         public bool IsNoObjectSelected
@@ -1131,7 +1230,13 @@ namespace MvcVisionSystem
             ? AnnotationSaveToolTip
             : IsNoObjectSelectionEnabled ? OpenVisionLanguageService.T("WpfCanvas.NoObject.Selection.ToolTip") : NoObjectCompletionToolTip;
 
-        public string SaveAndNextGuidanceText => TranslateExact(saveAndNextGuidanceText);
+        public string SaveAndNextGuidanceText => saveAndNextGuidance.LocalizationKey == null
+            ? TranslateExact(saveAndNextGuidance.Text)
+            : string.Empty;
+
+        public string SaveAndNextStatusText => saveAndNextGuidance.LocalizationKey == null
+            ? null
+            : string.Format(T(saveAndNextGuidance.LocalizationKey), WpfImageQueueItem.FormatCompactFileName(saveAndNextGuidance.FileName, maximumLength: 22));
 
         public string AnnotationSaveActionText
         {
@@ -1564,9 +1669,27 @@ namespace MvcVisionSystem
             addPositiveSmartMaskPointCommand = new RelayCommand(addPositivePoint ?? NoOpCommand);
             addNegativeSmartMaskPointCommand = new RelayCommand(addNegativePoint ?? NoOpCommand);
             undoSmartMaskPointCommand = new RelayCommand(undoPoint ?? NoOpCommand);
-            clearSmartMaskPointsCommand = new RelayCommand(clearPoints ?? NoOpCommand);
+            clearSmartMaskPointsCommand = new RelayCommand(() =>
+            {
+                switch (CurrentSmartMaskResetAction)
+                {
+                    case SmartMaskResetAction.CancelDraft:
+                        CancelPolygonDraftCommand.Execute(null);
+                        break;
+                    case SmartMaskResetAction.CancelGeneration:
+                        cancelGeneration?.Invoke();
+                        break;
+                    case SmartMaskResetAction.ResetPoints:
+                        clearPoints?.Invoke();
+                        break;
+                }
+            }, () => IsSmartMaskResetEnabled);
             cancelSmartMaskGenerationCommand = new RelayCommand(cancelGeneration ?? NoOpCommand);
-            applySmartMaskCandidateCommand = new RelayCommand(applyCandidate ?? NoOpCommand);
+            applySmartMaskCandidateCommand = new RelayCommand(() =>
+            {
+                if (IsApplySmartMaskCandidateEnabled)
+                    applyCandidate?.Invoke();
+            }, () => IsApplySmartMaskCandidateEnabled);
             nextSmartMaskInstanceCommand = new RelayCommand(nextInstance ?? NoOpCommand);
             showInitialSmartMaskCandidateCommand = new RelayCommand(showInitialCandidate ?? NoOpCommand);
             showLatestSmartMaskCandidateCommand = new RelayCommand(showLatestCandidate ?? NoOpCommand);
@@ -1582,6 +1705,101 @@ namespace MvcVisionSystem
             OnPropertyChanged(nameof(NextSmartMaskInstanceCommand));
             OnPropertyChanged(nameof(ShowInitialSmartMaskCandidateCommand));
             OnPropertyChanged(nameof(ShowLatestSmartMaskCandidateCommand));
+        }
+
+        internal void ConfigureSmartMaskHistoryCommand(Action<int> navigate, Action<bool> selectVariant = null,
+            Action<bool> selectScope = null)
+        {
+            bool CanMove(int delta) => navigate != null && correctionHistory.CanNavigate && IsSmartMaskPointActionEnabled
+                && correctionHistory.Index + delta >= 0 && correctionHistory.Index + delta < correctionHistory.Count;
+            void Move(int delta)
+            {
+                if (CanMove(delta)) navigate(delta);
+            }
+
+            bool CanSelect() => selectVariant != null && correctionHistory.HasPair && correctionHistory.CanNavigate && IsSmartMaskPointActionEnabled;
+            void Select(bool alternative)
+            {
+                if (CanSelect()) selectVariant(alternative);
+                OnPropertyChanged(nameof(IsStandardSmartMask));
+                OnPropertyChanged(nameof(IsAlternativeSmartMask));
+            }
+
+            bool CanSelectScope() => selectScope != null && correctionScope.Available && correctionScope.Enabled;
+            void SelectScope(bool local)
+            {
+                if (CanSelectScope() && correctionScope.Local != local)
+                    selectScope(local);
+                OnPropertyChanged(nameof(IsFullSmartMaskCorrection));
+                OnPropertyChanged(nameof(IsLocalSmartMaskCorrection));
+            }
+
+            FullSmartMaskCorrectionCommand = new RelayCommand(() => SelectScope(false), CanSelectScope);
+            LocalSmartMaskCorrectionCommand = new RelayCommand(() => SelectScope(true), CanSelectScope);
+            OnPropertyChanged(nameof(FullSmartMaskCorrectionCommand));
+            OnPropertyChanged(nameof(LocalSmartMaskCorrectionCommand));
+            StandardSmartMaskCommand = new RelayCommand(() => Select(false), CanSelect);
+            AlternativeSmartMaskCommand = new RelayCommand(() => Select(true), CanSelect);
+            OnPropertyChanged(nameof(StandardSmartMaskCommand));
+            OnPropertyChanged(nameof(AlternativeSmartMaskCommand));
+            PreviousSmartMaskCorrectionCommand = new RelayCommand(() => Move(-1), () => CanMove(-1));
+            NextSmartMaskCorrectionCommand = new RelayCommand(() => Move(1), () => CanMove(1));
+            OnPropertyChanged(nameof(PreviousSmartMaskCorrectionCommand));
+            OnPropertyChanged(nameof(NextSmartMaskCorrectionCommand));
+        }
+
+        internal void SetSmartMaskRedrawEdgeState(bool available, bool enabled)
+        {
+            var next = (available, enabled);
+            if (redrawEdge == next)
+                return;
+
+            redrawEdge = next;
+            NotifySmartMaskRedrawEdgeState();
+        }
+
+        private void NotifySmartMaskRedrawEdgeState()
+        {
+            if (!CanShowSmartMaskRedrawEdge)
+                SetProperty(ref isSmartMaskRedrawEdge, false, nameof(IsSmartMaskRedrawEdge));
+
+            OnPropertyChanged(nameof(SmartMaskRedrawEdgeVisibility));
+            OnPropertyChanged(nameof(IsSmartMaskRedrawEdgeEnabled));
+            OnPropertyChanged(nameof(SmartMaskCorrectionScopeVisibility));
+        }
+
+        internal void SetSmartMaskCorrectionScope(bool available, bool local, bool enabled)
+        {
+            var next = (available, local, enabled);
+            if (correctionScope == next) return;
+            correctionScope = next;
+            OnPropertyChanged(nameof(SmartMaskCorrectionScopeVisibility));
+            OnPropertyChanged(nameof(IsFullSmartMaskCorrection));
+            OnPropertyChanged(nameof(IsLocalSmartMaskCorrection));
+            (FullSmartMaskCorrectionCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (LocalSmartMaskCorrectionCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        internal void SetSmartMaskCorrectionHistory(int index, int count, int addedPixels, int removedPixels, bool keptPrevious,
+            bool canNavigate, bool hasPair = false, bool alternative = false)
+        {
+            var next = index >= 0 && index < count
+                ? (index, count, addedPixels, removedPixels, keptPrevious, canNavigate, hasPair, alternative)
+                : default;
+            if (correctionHistory == next) return;
+            correctionHistory = next;
+            OnPropertyChanged(nameof(SmartMaskConfidenceText));
+            OnPropertyChanged(nameof(SmartMaskInstructionVisibility));
+            OnPropertyChanged(nameof(SmartMaskHistoryVisibility));
+            OnPropertyChanged(nameof(SmartMaskVariantsVisibility));
+            OnPropertyChanged(nameof(IsStandardSmartMask));
+            OnPropertyChanged(nameof(IsAlternativeSmartMask));
+            OnPropertyChanged(nameof(SmartMaskDifferenceVisibility));
+            OnPropertyChanged(nameof(SmartMaskKeptPreviousVisibility));
+            OnPropertyChanged(nameof(SmartMaskCorrectionPositionText));
+            OnPropertyChanged(nameof(SmartMaskAddedPixelsText));
+            OnPropertyChanged(nameof(SmartMaskRemovedPixelsText));
+            CommandManager.InvalidateRequerySuggested();
         }
 
         public void SetSmartMaskState(bool isVisible, bool isEnabled, bool isBusy, string detail, bool hasSession = false)
@@ -1602,6 +1820,12 @@ namespace MvcVisionSystem
             WpfSmartMaskCandidateVersion selectedCandidateVersion = WpfSmartMaskCandidateVersion.Latest,
             bool canApplyCandidate = false)
         {
+            if (!isVisible)
+            {
+                SetSmartMaskCorrectionHistory(-1, 0, -1, -1, false, false);
+                SetSmartMaskCorrectionScope(false, false, false);
+                SetSmartMaskRedrawEdgeState(false, false);
+            }
             ApplySmartMaskPresentation(
                 smartMaskPresentationWorkflow.SetSessionState(
                     isVisible,
@@ -1614,6 +1838,56 @@ namespace MvcVisionSystem
                     hasCandidateComparison,
                     selectedCandidateVersion,
                     canApplyCandidate));
+        }
+
+        internal enum SmartMaskApplyAction
+        {
+            ConfirmLabel,
+            ReplaceLabel,
+            AddToLabel,
+            SubtractFromLabel
+        }
+
+        private enum SmartMaskResetAction
+        {
+            None,
+            ResetPoints,
+            CancelDraft,
+            CancelGeneration
+        }
+
+        private SmartMaskResetAction CurrentSmartMaskResetAction
+        {
+            get
+            {
+                SmartMaskPresentationSnapshot presentation = smartMaskPresentationWorkflow.GetSnapshot();
+                if (!presentation.IsSessionVisible)
+                    return SmartMaskResetAction.None;
+
+                SmartMaskResetAction action = smartMaskResetAction ?? (presentation.IsCancelEnabled
+                    ? SmartMaskResetAction.CancelGeneration
+                    : presentation.IsPointUndoEnabled ? SmartMaskResetAction.ResetPoints : SmartMaskResetAction.None);
+                return action == SmartMaskResetAction.ResetPoints && !presentation.IsPointUndoEnabled
+                    ? SmartMaskResetAction.None : action;
+            }
+        }
+
+        internal void SetSmartMaskActionState(
+            SmartMaskApplyAction applyAction,
+            bool canCancelDraft,
+            bool canCancelGeneration,
+            bool canResetPoints)
+        {
+            SmartMaskResetAction resetAction = canCancelDraft ? SmartMaskResetAction.CancelDraft
+                : canCancelGeneration ? SmartMaskResetAction.CancelGeneration
+                : canResetPoints ? SmartMaskResetAction.ResetPoints : SmartMaskResetAction.None;
+            SetProperty(ref smartMaskApplyAction, applyAction, nameof(SmartMaskApplyActionText));
+
+            if (SetProperty(ref smartMaskResetAction, (SmartMaskResetAction?)resetAction, nameof(SmartMaskResetActionText)))
+            {
+                OnPropertyChanged(nameof(IsSmartMaskResetEnabled));
+                ((RelayCommand)clearSmartMaskPointsCommand).RaiseCanExecuteChanged();
+            }
         }
 
         private void ApplySmartMaskPresentation(SmartMaskPresentationSnapshot snapshot)
@@ -1640,6 +1914,10 @@ namespace MvcVisionSystem
             OnPropertyChanged(nameof(IsSmartMaskPointUndoEnabled));
             OnPropertyChanged(nameof(IsSmartMaskCancelEnabled));
             OnPropertyChanged(nameof(IsApplySmartMaskCandidateEnabled));
+            OnPropertyChanged(nameof(SmartMaskResetActionText));
+            OnPropertyChanged(nameof(IsSmartMaskResetEnabled));
+            ((RelayCommand)applySmartMaskCandidateCommand).RaiseCanExecuteChanged();
+            ((RelayCommand)clearSmartMaskPointsCommand).RaiseCanExecuteChanged();
             OnPropertyChanged(nameof(IsSmartMaskNextInstanceEnabled));
             OnPropertyChanged(nameof(IsShowInitialSmartMaskCandidateEnabled));
             OnPropertyChanged(nameof(IsShowLatestSmartMaskCandidateEnabled));
@@ -1787,18 +2065,6 @@ namespace MvcVisionSystem
             DisplayModeSelectionChangedCommand = new RelayCommand<object>(ExecuteDisplayModeSelectionChanged);
         }
 
-        public void SetSmartMaskConfidenceText(string text)
-        {
-            string next = string.IsNullOrWhiteSpace(text) ? "신뢰도 —" : text.Trim();
-            if (string.Equals(smartMaskConfidenceText, next, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            smartMaskConfidenceText = next;
-            OnPropertyChanged(nameof(SmartMaskConfidenceText));
-        }
-
         public void ConfigureTemporaryOriginalViewWorkflow(Action<bool> applyTemporaryOriginalView)
         {
             temporaryOriginalViewChanged = applyTemporaryOriginalView ?? (_ => { });
@@ -1909,8 +2175,14 @@ namespace MvcVisionSystem
             OnPropertyChanged(nameof(SmartMaskActionText));
             OnPropertyChanged(nameof(SmartMaskAutoContourText));
             OnPropertyChanged(nameof(SmartMaskPointInstructionText));
+            OnPropertyChanged(nameof(SmartMaskApplyActionText));
+            OnPropertyChanged(nameof(SmartMaskResetActionText));
+            OnPropertyChanged(nameof(SmartMaskConfidenceText));
+            OnPropertyChanged(nameof(SmartMaskAddedPixelsText));
+            OnPropertyChanged(nameof(SmartMaskRemovedPixelsText));
             OnPropertyChanged(nameof(TemporaryOriginalViewActionText));
             OnPropertyChanged(nameof(TemporaryOriginalViewToolTip));
+            OnPropertyChanged(nameof(FindPreviousBoxToolTip));
             RefreshWorkflowContextPresentation();
 
             ApplyLayerPresentation(layerPresentationWorkflow.GetSnapshot());
@@ -1919,6 +2191,7 @@ namespace MvcVisionSystem
             OnPropertyChanged(nameof(AnnotationSaveActionText));
             OnPropertyChanged(nameof(AnnotationSaveToolTip));
             OnPropertyChanged(nameof(SaveAndNextGuidanceText));
+            OnPropertyChanged(nameof(SaveAndNextStatusText));
             OnPropertyChanged(nameof(NoObjectCompletionActionText));
             OnPropertyChanged(nameof(NoObjectCompletionToolTip));
             OnPropertyChanged(nameof(NoObjectSelectionToolTip));
@@ -2029,6 +2302,49 @@ namespace MvcVisionSystem
                 : System.Windows.Visibility.Visible;
         }
 
+        internal void ConfigurePreviousBoxCommands(Func<Task> find, Action apply, Action cancel)
+        {
+            FindPreviousBoxCommand = new RelayCommand(async () => await (find?.Invoke() ?? Task.CompletedTask),
+                () => find != null && previousBoxAvailability.Allowed && !previousBoxState.Searching && !previousBoxState.HasPreview);
+            ApplyPreviousBoxCommand = new RelayCommand(apply ?? NoOpCommand,
+                () => apply != null && previousBoxAvailability.Allowed && previousBoxState.HasPreview);
+            CancelPreviousBoxCommand = new RelayCommand(cancel ?? NoOpCommand,
+                () => cancel != null && (previousBoxState.Searching || previousBoxState.HasPreview));
+            OnPropertyChanged(nameof(FindPreviousBoxCommand));
+            OnPropertyChanged(nameof(ApplyPreviousBoxCommand));
+            OnPropertyChanged(nameof(CancelPreviousBoxCommand));
+        }
+
+        internal void SetPreviousBoxAvailability(bool visible, bool allowed)
+        {
+            if (previousBoxAvailability == (visible, allowed))
+                return;
+
+            previousBoxAvailability = (visible, allowed);
+            OnPropertyChanged(nameof(PreviousBoxVisibility));
+            OnPropertyChanged(nameof(FindPreviousBoxToolTip));
+            (FindPreviousBoxCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ApplyPreviousBoxCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        internal void SetPreviousBoxState(bool searching, bool hasPreview)
+        {
+            if (previousBoxState == (searching, hasPreview))
+                return;
+
+            previousBoxState = (searching, hasPreview);
+            OnPropertyChanged(nameof(FindPreviousBoxVisibility));
+            OnPropertyChanged(nameof(ApplyPreviousBoxVisibility));
+            OnPropertyChanged(nameof(CancelPreviousBoxVisibility));
+            OnPropertyChanged(nameof(PreviousBoxSearchingVisibility));
+            (FindPreviousBoxCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ApplyPreviousBoxCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (CancelPreviousBoxCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        private static System.Windows.Visibility VisibilityOf(bool visible)
+            => visible ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
         public void ConfigureAnnotationCommands(Action undo, Action redo, Action delete, Action importPreviousLabels = null, Func<bool> canDelete = null)
         {
             UndoAnnotationCommand = new RelayCommand(undo ?? NoOpCommand);
@@ -2061,8 +2377,15 @@ namespace MvcVisionSystem
         }
 
         internal void SetSaveAndNextGuidance(string text)
+            => SetSaveAndNextGuidance((text ?? string.Empty, null, null));
+
+        internal void SetSaveAndNextGuidance(string localizationKey, string fileName)
+            => SetSaveAndNextGuidance((null, localizationKey, fileName));
+
+        private void SetSaveAndNextGuidance((string Text, string LocalizationKey, string FileName) guidance)
         {
-            SetProperty(ref saveAndNextGuidanceText, text ?? string.Empty, nameof(SaveAndNextGuidanceText));
+            if (SetProperty(ref saveAndNextGuidance, guidance, nameof(SaveAndNextGuidanceText)))
+                OnPropertyChanged(nameof(SaveAndNextStatusText));
         }
 
         internal void RestoreNoObjectSelection(bool selected)

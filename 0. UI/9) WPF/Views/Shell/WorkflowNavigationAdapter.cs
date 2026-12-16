@@ -18,6 +18,7 @@ namespace MvcVisionSystem
     {
         private readonly WorkflowNavigationAdapterContext context;
         private bool isTemporaryPanActive;
+        private bool isSendingInferenceResultsToLabeling;
         private CanvasInteractionMode temporaryPanPreviousMode;
 
         private LabelingProjectData projectData => context.DataProvider?.Invoke();
@@ -249,6 +250,12 @@ namespace MvcVisionSystem
                 return false;
             }
 
+            CompleteLabelingModeEntry(openGuidePanel);
+            return true;
+        }
+
+        private void CompleteLabelingModeEntry(bool openGuidePanel)
+        {
             if (context.ShellViewModel != null)
             {
                 context.ShellViewModel.IsInferenceInspectionOnly = false;
@@ -260,34 +267,57 @@ namespace MvcVisionSystem
             {
                 context.FocusAnnotationToolsTab?.Invoke();
             }
-
-            return true;
         }
 
         internal bool TrySendInferenceResultsToLabeling(InferenceResultReviewEntry entry, double displayConfidence)
         {
-            if (entry?.Result?.Succeeded != true || string.IsNullOrWhiteSpace(entry.Result.Source?.ImagePath) || context.CandidateReviewState == null
-                || context.ShellViewModel?.IsInferenceStageActive != true || context.ShellViewModel.IsAnomalyImageReviewMode
-                || context.IsApplicationCloseApproved?.Invoke() == true || context.ImageDetectionWorkflowService.IsDetecting || context.BatchDetectionWorkflowService.IsRunning
-                || context.AnnotationDirtyState?.IsDirty == true || !CanStartLabeling()
-                || !double.IsFinite(displayConfidence) || displayConfidence < 0 || displayConfidence > 1
-                || entry.Result.Candidates?.Any(candidate => candidate?.ImageLevel == true) == true
-                || context.CandidateReviewState?.HasPendingCandidates == true && !context.ShellViewModel.IsInferenceResultReadOnly
-                || !string.Equals(entry.Result.Source?.ImagePath, context.ActiveImagePathProvider?.Invoke(), StringComparison.OrdinalIgnoreCase)) return false;
-            if (!EnterLabelingMode(openGuidePanel: false)) return false;
-            if (context.CandidateReviewState?.LoadInferenceResultForLabeling(entry, displayConfidence, projectData?.ClassNamedList) != true) return false;
-            context.ShellViewModel.RefreshInferenceResultPresentation();
-            if (!context.ShellViewModel.IsLabelingAssistPanelExpanded) context.ShellViewModel.ToggleLabelingAssistPanelCommand.Execute(null);
-            context.ShellViewModel.ShowCandidateReviewWorkflow(keepLabelingStage: true);
-            SelectRightWorkflowView(context.ObjectsReviewTab);
-            ApplyCanvasDisplayMode(WpfCanvasDisplayMode.Both, redraw: false, logChange: false);
-            context.RefreshCandidateList?.Invoke();
-            context.RedrawReviewRois?.Invoke();
-            context.UpdateDetectionResultOverlay?.Invoke();
-            context.UpdateCandidateActionState?.Invoke();
-            string message = string.Format(System.Globalization.CultureInfo.CurrentCulture, OpenVisionLanguageService.T("WpfInference.Transfer.Done"), context.CandidateReviewState.PendingCount);
-            context.SetModelStatus?.Invoke(message); context.AppendLog?.Invoke(message);
-            return true;
+            if (isSendingInferenceResultsToLabeling) return false;
+
+            WpfLabelingShellViewModel shell = context.ShellViewModel;
+            string recipeIdentity = shell?.InferenceResultReview.ScopeIdentity;
+            string selectedModelId = shell?.SelectedInferenceModelHistoryItem?.CandidateId;
+            if (!CanTransferInferenceResult(entry, displayConfidence, recipeIdentity, selectedModelId)) return false;
+
+            isSendingInferenceResultsToLabeling = true;
+            try
+            {
+                if (!TryApproveStageChange(WpfShellWorkflowStage.Labeling)
+                    || context.IsComparisonConfirmationOpen?.Invoke() == true
+                    || !CanTransferInferenceResult(entry, displayConfidence, recipeIdentity, selectedModelId)) return false;
+
+                ApplyWorkflowMode(isInferenceMode: false);
+                CompleteLabelingModeEntry(openGuidePanel: false);
+                if (!context.CandidateReviewState.LoadInferenceResultForLabeling(entry, displayConfidence, projectData?.ClassNamedList)) return false;
+                shell.RefreshInferenceResultPresentation();
+                if (!shell.IsLabelingAssistPanelExpanded) shell.ToggleLabelingAssistPanelCommand.Execute(null);
+                shell.ShowCandidateReviewWorkflow(keepLabelingStage: true);
+                SelectRightWorkflowView(context.ObjectsReviewTab);
+                ApplyCanvasDisplayMode(WpfCanvasDisplayMode.Both, redraw: false, logChange: false);
+                context.RefreshCandidateList?.Invoke();
+                context.RedrawReviewRois?.Invoke();
+                context.UpdateDetectionResultOverlay?.Invoke();
+                context.UpdateCandidateActionState?.Invoke();
+                string message = WpfLabelingShellViewModel.BuildInferenceTransferMessage(context.CandidateReviewState.PendingCount);
+                context.SetModelStatus?.Invoke(message);
+                context.AppendLog?.Invoke(message);
+                return true;
+            }
+            finally { isSendingInferenceResultsToLabeling = false; }
+        }
+
+        private bool CanTransferInferenceResult(InferenceResultReviewEntry entry, double displayConfidence, string recipeIdentity, string selectedModelId)
+        {
+            WpfLabelingShellViewModel shell = context.ShellViewModel;
+            return entry?.Result?.Succeeded == true && !string.IsNullOrWhiteSpace(entry.Result.Source?.ImagePath) && context.CandidateReviewState != null
+                && shell?.IsInferenceStageActive == true && !shell.IsAnomalyImageReviewMode
+                && context.IsApplicationCloseApproved?.Invoke() != true && !context.ImageDetectionWorkflowService.IsDetecting && !context.BatchDetectionWorkflowService.IsRunning
+                && context.AnnotationDirtyState?.IsDirty != true && CanStartLabeling()
+                && double.IsFinite(displayConfidence) && displayConfidence >= 0 && displayConfidence <= 1
+                && entry.Result.Candidates?.Any(candidate => candidate?.ImageLevel == true) != true
+                && (!context.CandidateReviewState.HasPendingCandidates || shell.IsInferenceResultReadOnly)
+                && string.Equals(entry.Result.Source.ImagePath, context.ActiveImagePathProvider?.Invoke(), StringComparison.OrdinalIgnoreCase)
+                && string.Equals(selectedModelId, shell.SelectedInferenceModelHistoryItem?.CandidateId, StringComparison.Ordinal)
+                && shell.IsCurrentInferenceTransferResult(entry, recipeIdentity);
         }
 
         internal bool ExecuteInferenceModeCommand()
@@ -317,6 +347,12 @@ namespace MvcVisionSystem
                 return false;
             }
 
+            ApplyWorkflowMode(isInferenceMode);
+            return true;
+        }
+
+        private void ApplyWorkflowMode(bool isInferenceMode)
+        {
             context.ShellViewModel?.SetWorkflowModeState(
                 isInferenceMode,
                 canSwitchMode: !context.ImageDetectionWorkflowService.IsDetecting
@@ -335,7 +371,6 @@ namespace MvcVisionSystem
             context.ShellViewModel?.SetWorkflowStage(
                 isInferenceMode ? WpfShellWorkflowStage.Inference : WpfShellWorkflowStage.Labeling);
             context.RefreshReviewModeCommandState?.Invoke();
-            return true;
         }
 
         internal void UpdateWorkflowModeUi()
@@ -406,11 +441,29 @@ namespace MvcVisionSystem
                 return false;
             }
 
+            ShowLabelingWorkbenchStartView();
+            return true;
+        }
+
+        internal bool TryOpenComparisonImageForLabeling(Func<bool> loadImage)
+        {
+            if (!TryApproveStageChange(WpfShellWorkflowStage.Labeling) || !loadImage())
+            {
+                return false;
+            }
+
+            ApplyWorkflowMode(isInferenceMode: false);
+            CompleteLabelingModeEntry(openGuidePanel: false);
+            ShowLabelingWorkbenchStartView();
+            return true;
+        }
+
+        private void ShowLabelingWorkbenchStartView()
+        {
             context.LearningWorkflowViewModel?.ShowLabelingTask();
             context.ShellViewModel?.SetRightWorkflowShortcut(WpfRightWorkflowShortcut.SavedLabels);
             context.ShellViewModel?.SetRightWorkflowDockExpanded(true);
             SelectRightWorkflowView(context.ObjectsReviewTab);
-            return true;
         }
 
         internal void ExecuteInferenceReviewCommand()
@@ -471,12 +524,19 @@ namespace MvcVisionSystem
         }
 
         internal void ExecuteModelComparisonCommand()
+            => TryEnterModelComparison(refreshWorkspace: true);
+
+        internal bool TryReturnToModelComparisonWorkspace()
+            => TryEnterModelComparison(refreshWorkspace: false);
+
+        private bool TryEnterModelComparison(bool refreshWorkspace)
         {
-            if (!TryApproveStageChange(WpfShellWorkflowStage.ModelComparison)) return;
+            if (!TryApproveStageChange(WpfShellWorkflowStage.ModelComparison)) return false;
             context.ShellViewModel?.SetWorkflowStage(WpfShellWorkflowStage.ModelComparison);
             context.RefreshReviewModeCommandState?.Invoke();
-            context.OpenModelComparisonWorkspace?.Invoke();
+            if (refreshWorkspace) context.OpenModelComparisonWorkspace?.Invoke();
             context.SetModelStatus?.Invoke(OpenVisionLanguageService.T("WpfComparisonWorkspace.Title"));
+            return true;
         }
 
         internal void ApplyWorkflowDatasetPurposeSelection(LabelingDatasetPurpose purpose)

@@ -41,11 +41,23 @@ namespace MvcVisionSystem
         [JsonProperty("classes")]
         public List<string> Classes { get; set; } = new List<string>();
 
+        [JsonProperty("labelBook", NullValueHandling = NullValueHandling.Ignore)]
+        public LabelingDatasetManifestLabelBook LabelBook { get; set; }
+
         [JsonProperty("training")]
         public LabelingDatasetManifestTraining Training { get; set; } = new LabelingDatasetManifestTraining();
 
         [JsonProperty("artifactSummary")]
         public LabelingDatasetManifestArtifactSummary ArtifactSummary { get; set; } = new LabelingDatasetManifestArtifactSummary();
+    }
+
+    public sealed class LabelingDatasetManifestLabelBook
+    {
+        [JsonProperty("revisionSha256")]
+        public string RevisionSha256 { get; set; } = "";
+
+        [JsonProperty("classContractSha256")]
+        public string ClassContractSha256 { get; set; } = "";
     }
 
     public sealed class LabelingDatasetManifestContentIdentity

@@ -68,8 +68,13 @@ namespace MvcVisionSystem
                 return false;
             }
 
-            string recipeDirectory = ProjectRecipeService.BuildConfigDirectory(recipeRootPath, recipeName.Trim());
-            return !Directory.Exists(recipeDirectory);
+            string root = ProjectRecipeService.BuildConfigDirectory(recipeRootPath, string.Empty);
+            string name = recipeName.Trim();
+            string recipeDirectory = ProjectRecipeService.BuildConfigDirectory(root, name);
+            return !Directory.Exists(recipeDirectory)
+                && !File.Exists(recipeDirectory)
+                && (!Directory.Exists(root) || !Directory.EnumerateFileSystemEntries(root)
+                    .Any(path => string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase)));
         }
 
         public string BuildUniqueRecipeName(LabelingDatasetPurpose purpose, string recipeRootPath)

@@ -25,8 +25,23 @@ namespace MvcVisionSystem
         public const string ViewerGraphicsCheckName = "viewerGraphics";
         public const string ReleaseManifestFileName = "release-manifest.json";
 
+        internal const string ThreeDViewerFilesCheckName = "threeDViewerFiles";
+        internal const string PointSamFilesCheckName = "pointSamFiles";
         private const int MaximumIncludedLogFiles = 20;
         private const int MaximumLogCharactersPerFile = 500000;
+        private static readonly string[] ThreeDViewerRequiredFiles =
+        {
+            "Labeling.ThreeDHost.exe", "Labeling.ThreeDHost.dll", "Labeling.ThreeDHost.runtimeconfig.json", "Labeling.ThreeDHost.deps.json",
+            "OpenVisionLab.ThreeD.Viewer.dll", "OpenVisionLab.ThreeD.Presentation.dll", "OpenVisionLab.ThreeD.Tools.dll",
+            "OpenVisionLab.ThreeD.Data.dll", "OpenVisionLab.ThreeD.Core.dll", "OpenVisionLab.Vision3D.dll",
+            "OpenVisionLab.Vision2D.dll", "OpenVisionLab.Compute.dll", "OpenVisionLab.Core.dll", "OpenVisionLab.Localization.dll",
+            "SharpGL.dll", "SharpGL.WPF.dll", "SharpGL.SceneGraph.dll", "OpenCvSharp.dll", "OpenCvSharp.Blob.dll",
+            "Unofficial.laszip.netstandard.dll", "runtimes/win-x64/native/OpenCvSharpExtern.dll"
+        };
+        private static readonly string[] PointSamProfileRequiredFiles =
+        {
+            "venv/Scripts/python.exe", "model.safetensors", "manifest.json", "source.zip", "torch_ops.py"
+        };
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -138,9 +153,13 @@ namespace MvcVisionSystem
             return RunSelfTestCore(persistResult: false, probeWritableDirectories: false);
         }
 
+        internal RuntimeSelfTestResult RunHeadlessReadOnlySelfTest() =>
+            RunSelfTestCore(persistResult: false, probeWritableDirectories: false, includeOptionalFiles: true);
+
         private RuntimeSelfTestResult RunSelfTestCore(
             bool persistResult,
-            bool probeWritableDirectories)
+            bool probeWritableDirectories,
+            bool includeOptionalFiles = false)
         {
             if (probeWritableDirectories)
             {
@@ -151,7 +170,7 @@ namespace MvcVisionSystem
             Assembly productAssembly = typeof(RuntimeDiagnosticsService).Assembly;
             string productVersion = GetProductVersion(productAssembly);
             string productDllPath = productAssembly.Location;
-            string executablePath = Path.Combine(paths.ApplicationRoot, "OpenVisionLab.LabelingStudio.exe");
+            string executablePath = Path.Combine(paths.ApplicationRoot, "OpenVisionLab Labeling Studio.exe");
             string manifestPath = Path.Combine(paths.ApplicationRoot, ReleaseManifestFileName);
 
             checks.Add(new RuntimeSelfTestCheck(
@@ -197,6 +216,11 @@ namespace MvcVisionSystem
                     ? "로그 저장 경로가 앱 실행 폴더 밖에 있습니다."
                     : "로그 저장 경로가 앱 실행 폴더 안에 있습니다."));
             checks.Add(RunGraphicsCapabilityCheck());
+            if (includeOptionalFiles)
+            {
+                checks.Add(CheckThreeDViewerFiles());
+                checks.Add(CheckPointSamFiles());
+            }
 
             var result = new RuntimeSelfTestResult(
                 DateTimeOffset.Now,
@@ -213,6 +237,81 @@ namespace MvcVisionSystem
             }
 
             return result;
+        }
+
+        private RuntimeSelfTestCheck CheckThreeDViewerFiles()
+        {
+            string viewerRoot = Path.Combine(paths.ApplicationRoot, "ThreeDViewer");
+            string[] missing = ThreeDViewerRequiredFiles.Where(file => !File.Exists(Path.Combine(viewerRoot, file)))
+                .Select(Path.GetFileName).ToArray();
+            return FilePrerequisiteResult(ThreeDViewerFilesCheckName, "3D Viewer", missing);
+        }
+
+        private RuntimeSelfTestCheck CheckPointSamFiles()
+        {
+            string worker = PointSamClient.WorkerScriptPath(paths.ApplicationRoot);
+            bool hasWorker = File.Exists(worker);
+            string workerWarning = hasWorker ? string.Empty : " Missing application worker: " + Path.GetFileName(worker) + ".";
+            string profile = PointSamClient.ConfiguredProfileRoot;
+            if (string.IsNullOrWhiteSpace(profile))
+                return new RuntimeSelfTestCheck(PointSamFilesCheckName, "warning", "Point-SAM profile is not configured." + workerWarning);
+            if (!TryResolveLocalProfile(profile, out string localProfile))
+                return new RuntimeSelfTestCheck(PointSamFilesCheckName, "warning",
+                    "Point-SAM requires a fully qualified local profile folder." + workerWarning);
+
+            var missing = PointSamProfileRequiredFiles.Where(file => !HasLocalProfileFile(localProfile, file))
+                .Select(Path.GetFileName).ToList();
+            if (!hasWorker)
+                missing.Insert(0, Path.GetFileName(worker));
+            return FilePrerequisiteResult(PointSamFilesCheckName, "Point-SAM", missing);
+        }
+
+        private static RuntimeSelfTestCheck FilePrerequisiteResult(string name, string component, IReadOnlyList<string> missing) =>
+            missing.Count == 0
+                ? new RuntimeSelfTestCheck(name, "pass", component + " prerequisite files are present. File presence only.")
+                : new RuntimeSelfTestCheck(name, "warning", component + " missing prerequisite files: " + string.Join(", ", missing));
+
+        private static bool TryResolveLocalProfile(string path, out string localProfile)
+        {
+            localProfile = null;
+            if (!Path.IsPathFullyQualified(path)) return false;
+            try
+            {
+                string fullPath = Path.GetFullPath(path);
+                string root = Path.GetPathRoot(fullPath);
+                if (root?.Length != 3 || root[1] != ':' || fullPath.AsSpan(root.Length).Contains(':')
+                    || new DriveInfo(root).DriveType == DriveType.Network)
+                    return false;
+                localProfile = fullPath;
+                return true;
+            }
+            catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                return false;
+            }
+        }
+
+        private static bool HasLocalProfileFile(string profile, string relativePath)
+        {
+            string file = Path.Combine(profile, relativePath);
+            string drive = Path.GetPathRoot(file);
+            string part = drive;
+            try
+            {
+                FileAttributes attributes = FileAttributes.Directory;
+                foreach (string segment in Path.GetRelativePath(drive, file).Split('\\', '/'))
+                {
+                    part = Path.Combine(part, segment);
+                    // An ancestor reparse point may redirect a local-looking path to a network share.
+                    attributes = File.GetAttributes(part);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0) return false;
+                }
+                return (attributes & FileAttributes.Directory) == 0;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                return false;
+            }
         }
 
         public SupportBundleResult CreateSupportBundle()

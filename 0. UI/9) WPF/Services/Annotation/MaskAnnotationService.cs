@@ -155,7 +155,7 @@ namespace MvcVisionSystem
                 // active rectangle; this keeps MouseUp/tool-end materialization bounded.
                 segment.MaskBounds = ShouldRecalculateMaskBoundsAfterErase(currentBounds, segmentChangedBounds)
                     ? GetMaskBoundsAfterErase(segment.MaskData, segment.MaskSize, currentBounds, segmentChangedBounds)
-                    : segment.MaskBounds;
+                    : currentBounds;
                 MarkRenderDirty(segment, segmentChangedBounds);
                 changedSegmentList.Add(segment);
                 changedBounds = changedBounds.IsEmpty ? segmentChangedBounds : Rectangle.Union(changedBounds, segmentChangedBounds);
@@ -269,6 +269,13 @@ namespace MvcVisionSystem
             };
             segments.Add(segment);
             return segment;
+        }
+
+        internal static byte[] BuildBrushRegion(IEnumerable<Point> centers, int radius, Size size)
+        {
+            var region = new byte[checked(size.Width * size.Height)];
+            ApplyBrushToMask(region, size, centers, radius, paint: true, out _);
+            return region;
         }
 
         private static bool ApplyBrushToMask(

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 
@@ -103,6 +104,43 @@ namespace MvcVisionSystem
                 : Rectangle.Empty;
             return new MaskRegionAlgebraResult(result, changedBounds, changed, !any);
         }
+
+        internal static byte[] BuildLocalCorrection(byte[] previous, byte[] proposed, Size size, Point click, bool include)
+        {
+            if (size.Width <= 0 || size.Height <= 0 || (long)size.Width * size.Height != previous?.Length
+                || proposed?.Length != previous.Length || !new Rectangle(Point.Empty, size).Contains(click))
+                return null;
+
+            int width = size.Width;
+            int start = click.Y * width + click.X;
+            if ((previous[start] != 0) == include || (proposed[start] != 0) != include)
+                return null;
+
+            // Mark each changed pixel in the output as it enters the queue.
+            var result = (byte[])previous.Clone();
+            var pending = new Queue<int>();
+            byte value = include ? (byte)255 : (byte)0;
+
+            void Visit(int index)
+            {
+                if ((result[index] != 0) == include || (proposed[index] != 0) != include)
+                    return;
+                result[index] = value;
+                pending.Enqueue(index);
+            }
+
+            Visit(start);
+            while (pending.TryDequeue(out int index))
+            {
+                int x = index % width;
+                if (x > 0) Visit(index - 1);
+                if (x + 1 < width) Visit(index + 1);
+                if (index >= width) Visit(index - width);
+                if (index < result.Length - width) Visit(index + width);
+            }
+
+            return include || Array.Exists(result, pixel => pixel != 0) ? result : null;
+        }
     }
 
     public sealed class MaskCandidateEditSessionToken
@@ -142,6 +180,8 @@ namespace MvcVisionSystem
         private long generation;
         private byte[] sourceMask = Array.Empty<byte>();
         private byte[] buffer = Array.Empty<byte>();
+        private byte[] localEditBaseline = Array.Empty<byte>();
+        private ManualEdits inheritedEdits;
         private Size imageSize;
         private string imagePath = string.Empty;
         private string recipeName = string.Empty;
@@ -155,6 +195,103 @@ namespace MvcVisionSystem
         public bool CanUndo => undo.Count > 0;
 
         public bool CanRedo => redo.Count > 0;
+        internal int RenderVersion => renderVersion;
+        internal Size ImageSize => imageSize;
+
+        internal sealed class ManualEdits
+        {
+            private readonly BitArray positions;
+            private readonly BitArray values;
+
+            private ManualEdits(Size size, BitArray positions, BitArray values)
+            {
+                Size = size;
+                this.positions = positions;
+                this.values = values;
+            }
+
+            internal Size Size { get; }
+
+            internal bool Contains(int index) => positions[index];
+
+            internal void Apply(byte[] mask)
+            {
+                for (int i = 0; i < mask.Length; i++)
+                    if (positions[i]) mask[i] = values[i] ? (byte)255 : (byte)0;
+            }
+
+            internal bool HasUnprotectedDifference(byte[] first, byte[] second)
+            {
+                for (int i = 0; i < first.Length; i++)
+                    if (first[i] != second[i] && !positions[i]) return true;
+                return false;
+            }
+
+            internal static ManualEdits Combine(ManualEdits inherited, Size size, byte[] baseline, BitArray edit)
+            {
+                if (edit == null) return inherited;
+                var positions = inherited == null ? new BitArray(baseline.Length) : new BitArray(inherited.positions);
+                var values = inherited == null ? new BitArray(baseline.Length) : new BitArray(inherited.values);
+                for (int i = 0; i < baseline.Length; i++)
+                {
+                    if ((baseline[i] != 0) == edit[i]) continue;
+                    positions[i] = true;
+                    values[i] = edit[i];
+                }
+                return new ManualEdits(size, positions, values);
+            }
+        }
+
+        internal BitArray PackEdit()
+        {
+            byte[] committed = strokeActive ? strokeOrigin : buffer;
+            if (!HasSession || ReferenceEquals(committed, localEditBaseline) || MasksEqual(committed, localEditBaseline))
+                return null;
+            return PackPixels(committed);
+        }
+
+        internal static BitArray PackPixels(byte[] mask)
+        {
+            if (mask == null) return null;
+            var bits = new BitArray(mask.Length);
+            for (int i = 0; i < mask.Length; i++) bits[i] = mask[i] != 0;
+            return bits;
+        }
+
+        internal static void CopyPackedPixels(BitArray pixels, byte[] mask)
+        {
+            for (int i = 0; i < mask.Length; i++)
+                mask[i] = pixels[i] ? (byte)255 : (byte)0;
+        }
+
+        internal bool CanChangeLocalPoint(Point point, bool include)
+        {
+            if (!HasSession || strokeActive || !new Rectangle(Point.Empty, imageSize).Contains(point)) return false;
+            int index = point.Y * imageSize.Width + point.X;
+            return (buffer[index] != 0) != include
+                && buffer[index] == localEditBaseline[index]
+                && inheritedEdits?.Contains(index) != true;
+        }
+
+        internal ManualEdits CaptureManualEdits(BitArray edit)
+            => ManualEdits.Combine(inheritedEdits, imageSize, localEditBaseline, edit);
+
+        internal void RestoreCorrection(ManualEdits inherited, BitArray edit, BitArray localBaseline = null)
+        {
+            if (localBaseline != null) CopyPackedPixels(localBaseline, buffer);
+            if (inherited != null)
+            {
+                inherited.Apply(buffer);
+                inheritedEdits = inherited;
+            }
+
+            localEditBaseline = buffer;
+            if (edit == null) return;
+            PushUndo(buffer);
+            buffer = new byte[buffer.Length];
+            CopyPackedPixels(edit, buffer);
+            renderVersion = NextRenderVersion();
+        }
 
         public MaskCandidateEditSessionToken Begin(
             string currentImagePath,
@@ -182,16 +319,24 @@ namespace MvcVisionSystem
             imageSize = sourceImageSize;
             this.sourceMask = NormalizeMask(sourceMask);
             buffer = (byte[])this.sourceMask.Clone();
+            localEditBaseline = buffer;
+            inheritedEdits = null;
             undo.Clear();
             redo.Clear();
             strokeOrigin = Array.Empty<byte>();
             strokeActive = false;
-            renderVersion = 1;
+            // The canvas reuses textures for equal bounds, even across correction steps.
+            renderVersion = NextRenderVersion();
             return CaptureToken();
         }
 
         public MaskRegionAlgebraResult ApplyRegion(byte[] regionMask, MaskRegionOperation operation)
             => ApplyRegionCore(regionMask, operation, recordHistory: true);
+
+        internal bool TryRedrawEdge(IReadOnlyList<Point> points)
+            => HasSession && !strokeActive
+                && MaskBoundaryRedrawService.TryBuildRegion(buffer, imageSize, points, out var region, out var operation)
+                && ApplyRegion(region, operation).Changed;
 
         public MaskRegionAlgebraResult ApplyBrushStroke(
             IEnumerable<Point> centers,
@@ -203,7 +348,7 @@ namespace MvcVisionSystem
                 return new MaskRegionAlgebraResult(Array.Empty<byte>(), Rectangle.Empty, changed: false, isEmpty: true);
             }
 
-            byte[] region = BuildBrushRegion(centers, radius, imageSize);
+            byte[] region = MaskAnnotationService.BuildBrushRegion(centers, radius, imageSize);
             return strokeActive
                 ? ApplyRegionCore(region, operation, recordHistory: false)
                 : ApplyRegionCore(region, operation, recordHistory: true);
@@ -216,7 +361,7 @@ namespace MvcVisionSystem
                 return false;
             }
 
-            strokeOrigin = (byte[])buffer.Clone();
+            strokeOrigin = buffer;
             strokeActive = true;
             return true;
         }
@@ -436,40 +581,13 @@ namespace MvcVisionSystem
             imageSize = Size.Empty;
             sourceMask = Array.Empty<byte>();
             buffer = Array.Empty<byte>();
+            localEditBaseline = Array.Empty<byte>();
+            inheritedEdits = null;
             strokeOrigin = Array.Empty<byte>();
             strokeActive = false;
-            renderVersion = 0;
+
             undo.Clear();
             redo.Clear();
-        }
-
-        private static byte[] BuildBrushRegion(IEnumerable<Point> centers, int radius, Size size)
-        {
-            int pixelCount = checked(size.Width * size.Height);
-            byte[] region = new byte[pixelCount];
-            int safeRadius = Math.Max(1, radius);
-            long radiusSquared = (long)safeRadius * safeRadius;
-            foreach (Point center in centers ?? Array.Empty<Point>())
-            {
-                int top = Math.Max(0, center.Y - safeRadius);
-                int bottom = Math.Min(size.Height - 1, center.Y + safeRadius);
-                int left = Math.Max(0, center.X - safeRadius);
-                int right = Math.Min(size.Width - 1, center.X + safeRadius);
-                for (int y = top; y <= bottom; y++)
-                {
-                    for (int x = left; x <= right; x++)
-                    {
-                        long dx = x - center.X;
-                        long dy = y - center.Y;
-                        if ((dx * dx) + (dy * dy) <= radiusSquared)
-                        {
-                            region[(y * size.Width) + x] = 255;
-                        }
-                    }
-                }
-            }
-
-            return region;
         }
 
         private int NextRenderVersion()

@@ -12,11 +12,11 @@ namespace MvcVisionSystem
         public WpfTrainingWorkspacePanel() => InitializeComponent();
         public WpfYoloModelSettingsPanel SettingsContent { get => (WpfYoloModelSettingsPanel)GetValue(SettingsContentProperty); set => SetValue(SettingsContentProperty, value); }
 
-        private void OnStartCaptionTargetUpdated(object sender, DataTransferEventArgs args)
+        private void OnButtonCaptionTargetUpdated(object sender, DataTransferEventArgs args)
         {
             if (sender is not TextBlock caption || args.Property != TextBlock.TextProperty || !ReferenceEquals(args.TargetObject, caption)) return;
+            if (caption.Parent is not Button { Parent: Grid container }) return;
             // Recompute the Auto column after the localized caption changes its measured width.
-            DependencyObject container = TrainingStartButton.Parent;
             for (DependencyObject current = caption; current != null; current = VisualTreeHelper.GetParent(current))
             {
                 if (current is FrameworkElement element) element.InvalidateMeasure();

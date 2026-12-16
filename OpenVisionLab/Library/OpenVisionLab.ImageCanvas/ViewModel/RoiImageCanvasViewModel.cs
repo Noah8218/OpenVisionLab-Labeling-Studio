@@ -1008,6 +1008,11 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			byte opacity = (byte)Math.Max(1, Math.Min(255, (int)Math.Round(overlay.Opacity * 255F)));
 			int colorArgb = overlay.Color.ToArgb();
 			Rectangle dirtyBounds = Rectangle.Intersect(overlay.DirtyBounds, new Rectangle(0, 0, overlay.MaskSize.Width, overlay.MaskSize.Height));
+			if (dirtyBounds.Width <= 0 || dirtyBounds.Height <= 0)
+			{
+				dirtyBounds = Rectangle.Empty;
+			}
+
 			Rectangle textureBounds = ResolveMaskOverlayTextureBounds(overlay, bounds, dirtyBounds, cache, renderContext);
 			bool textureShapeChanged = cache.TextureId == 0
 				|| cache.RenderContext != renderContext
@@ -1018,7 +1023,7 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			bool styleChanged = cache.ColorArgb != colorArgb || cache.Opacity != opacity;
 			bool versionChanged = cache.RenderVersion != overlay.RenderVersion;
 
-			if (!textureShapeChanged && !styleChanged && !versionChanged)
+			if (!textureShapeChanged && !styleChanged && !versionChanged && cache.MaskBounds == bounds)
 			{
 				overlay.NotifyDirtyBoundsUploaded();
 				return true;
@@ -1029,33 +1034,25 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 				cache.TextureId = 0;
 			}
 
-			if (textureShapeChanged
-				&& TryTakeReservedMaskOverlayTexture(textureBounds, renderContext, cache))
-			{
-				textureShapeChanged = false;
-			}
-
-			if (cache.TextureId == 0)
-			{
-				cache.TextureId = CreateTransparentMaskOverlayTexture(gl, textureBounds.Width, textureBounds.Height);
-				if (cache.TextureId == 0)
-				{
-					return false;
-				}
-
-				textureShapeChanged = false;
-			}
-
 			if (textureShapeChanged)
 			{
-				// Mask overlays can grow on every brush MouseUp. Allocate a stable
-				// transparent backing texture and sub-upload only the changed pixels;
-				// rebuilding the whole expanded bounds is the visible release hitch.
-				InitializeTransparentMaskOverlayTexture(gl, cache.TextureId, textureBounds.Width, textureBounds.Height);
+				cache.MaskBounds = Rectangle.Empty;
+				if (cache.TextureId != 0)
+				{
+					InitializeTransparentMaskOverlayTexture(gl, cache.TextureId, textureBounds.Width, textureBounds.Height);
+				}
+				else if (!TryTakeReservedMaskOverlayTexture(textureBounds, renderContext, cache))
+				{
+					cache.TextureId = CreateTransparentMaskOverlayTexture(gl, textureBounds.Width, textureBounds.Height);
+					if (cache.TextureId == 0)
+					{
+						return false;
+					}
+				}
 			}
 
-			Rectangle uploadBounds = GetMaskOverlayUploadBounds(bounds, dirtyBounds, textureBounds, textureShapeChanged, styleChanged);
-			if (!uploadBounds.IsEmpty
+			Rectangle uploadBounds = GetMaskOverlayUploadBounds(bounds, dirtyBounds, textureBounds, textureShapeChanged, styleChanged, cache.MaskBounds);
+			if (uploadBounds.Width > 0 && uploadBounds.Height > 0
 				&& !UpdateMaskOverlayTextureRegion(gl, overlay, uploadBounds, textureBounds, opacity, cache))
 			{
 				return false;
@@ -1067,6 +1064,7 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			cache.Left = textureBounds.Left;
 			cache.Top = textureBounds.Top;
 			cache.RenderVersion = overlay.RenderVersion;
+			cache.MaskBounds = bounds;
 			cache.ColorArgb = colorArgb;
 			cache.Opacity = opacity;
 			overlay.NotifyDirtyBoundsUploaded();
@@ -1163,6 +1161,7 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			Rectangle cacheBounds = cache.GetBounds();
 			if (cache.TextureId != 0
 				&& cache.RenderContext == renderContext
+				&& imageBounds.Contains(cacheBounds)
 				&& cacheBounds.Contains(overlayBounds)
 				&& (dirtyBounds.IsEmpty || cacheBounds.Contains(dirtyBounds)))
 			{
@@ -1187,11 +1186,19 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			Rectangle dirtyBounds,
 			Rectangle textureBounds,
 			bool textureShapeChanged,
-			bool styleChanged)
+			bool styleChanged,
+			Rectangle previousMaskBounds)
 		{
-			Rectangle requestedUpload = textureShapeChanged || styleChanged || dirtyBounds.IsEmpty
-				? overlayBounds
-				: dirtyBounds;
+			if (!textureShapeChanged && !styleChanged && !dirtyBounds.IsEmpty)
+			{
+				return Rectangle.Intersect(dirtyBounds, textureBounds);
+			}
+
+			// A replacement mask can shrink or move while keeping its backing texture.
+			// Upload transparent pixels over the area occupied by the previous mask.
+			Rectangle requestedUpload = !textureShapeChanged && !previousMaskBounds.IsEmpty
+				? Rectangle.Union(overlayBounds, previousMaskBounds)
+				: overlayBounds;
 			return Rectangle.Intersect(requestedUpload, textureBounds);
 		}
 
@@ -1372,6 +1379,7 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			cache.Left = 0;
 			cache.Top = 0;
 			cache.RenderVersion = 0;
+			cache.MaskBounds = Rectangle.Empty;
 			cache.ColorArgb = 0;
 			cache.Opacity = 0;
 		}
@@ -1672,8 +1680,8 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			}
 
 			RectangleF imageBounds = new RectangleF(
-				_brushCursorPreviewImagePoint.X - _brushCursorPreviewRadius,
-				_brushCursorPreviewImagePoint.Y - _brushCursorPreviewRadius,
+				_brushCursorPreviewImagePoint.X + 0.5F - _brushCursorPreviewRadius,
+				_brushCursorPreviewImagePoint.Y + 0.5F - _brushCursorPreviewRadius,
 				_brushCursorPreviewRadius * 2F,
 				_brushCursorPreviewRadius * 2F);
 			RectangleF screenBounds = NormalizeScreenRect(_imageViewer.GetScreenRectFromImagePixelBounds(imageBounds));
@@ -2727,6 +2735,7 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			public int Left { get; set; }
 			public int Top { get; set; }
 			public int RenderVersion { get; set; }
+			public Rectangle MaskBounds { get; set; }
 			public int ColorArgb { get; set; }
 			public byte Opacity { get; set; }
 			public byte[] Pixels { get; set; }
@@ -3067,7 +3076,7 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 					}
 
 					RoiImageCanvasDetectionOverlay overlay = overlays[overlayIndex];
-					if (overlay?.Bounds.IsEmpty != false || overlay.IsLabelSuspicion)
+					if (overlay?.Bounds.IsEmpty != false || overlay.IsLabelSuspicion || !overlay.IsHitTestVisible)
 					{
 						continue;
 					}
@@ -3218,13 +3227,13 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			_mouseDownOnExistingRoi = false;
 			_mouseDownOnDetectionOverlay = false;
 			_mouseDownStartedOutsideImage = false;
-			System.Drawing.PointF currentRobotyPos = _imageViewer.GetCurrentRobotPos(e.X, e.Y);
 			if (IsImagePointInputMode)
 			{
-				RaiseImagePointClicked(e, currentRobotyPos);
+				RaiseImagePointClicked(e, _imageViewer.GetCurrentRobotPosf(e.X, e.Y));
 				return;
 			}
 
+			System.Drawing.PointF currentRobotyPos = _imageViewer.GetCurrentRobotPos(e.X, e.Y);
 			switch (e.CanvasButton)
 			{
 				case CanvasPointerButton.Left:
@@ -3418,26 +3427,35 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 			return true;
 		}
 
-		private void RaiseImagePointClicked(CanvasMouseEventArgs e, System.Drawing.PointF canvasPoint)
+		private bool TryGetImageInputPixel(PointF canvasPoint, bool clampToImage, out System.Drawing.Point imagePoint)
 		{
+			imagePoint = default;
 			if (_imageSize.Width <= 0 || _imageSize.Height <= 0)
 			{
-				return;
+				return false;
 			}
 
-			PointF imagePointF = _imageViewer.ConvertOpenGlToImagePoint(canvasPoint);
-			bool insideImage = imagePointF.X >= 0F
-				&& imagePointF.Y >= 0F
-				&& imagePointF.X < _imageSize.Width
-				&& imagePointF.Y < _imageSize.Height;
-			if (!insideImage && e.CanvasButton != CanvasPointerButton.Right)
+			// Conversion flips the Y axis. Floor the image coordinates so every location
+			// in the same pixel cell produces the same input.
+			PointF imagePosition = ConvertCanvasPointToImagePoint(canvasPoint);
+			imagePoint = new System.Drawing.Point((int)Math.Floor(imagePosition.X), (int)Math.Floor(imagePosition.Y));
+			if (clampToImage)
+			{
+				imagePoint.X = Math.Clamp(imagePoint.X, 0, _imageSize.Width - 1);
+				imagePoint.Y = Math.Clamp(imagePoint.Y, 0, _imageSize.Height - 1);
+				return true;
+			}
+
+			return ImagePixelCoordinateMapper.IsPointInImage(_imageSize, imagePoint);
+		}
+
+		private void RaiseImagePointClicked(CanvasMouseEventArgs e, System.Drawing.PointF canvasPoint)
+		{
+			if (!TryGetImageInputPixel(canvasPoint, e.CanvasButton == CanvasPointerButton.Right, out System.Drawing.Point imagePoint))
 			{
 				return;
 			}
 
-			var imagePoint = new System.Drawing.Point(
-				(int)Clamp((float)Math.Round(imagePointF.X), 0F, _imageSize.Width - 1),
-				(int)Clamp((float)Math.Round(imagePointF.Y), 0F, _imageSize.Height - 1));
 			ImagePointClicked(this, new CanvasImagePointEventArgs(
 				e.CanvasButton,
 				e.Clicks,
@@ -3449,22 +3467,12 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 
 		private void RaiseImagePointHovered(CanvasMouseEventArgs e, System.Drawing.PointF canvasPoint)
 		{
-			if (_imageSize.Width <= 0 || _imageSize.Height <= 0)
+			if (!TryGetImageInputPixel(canvasPoint, clampToImage: false, out System.Drawing.Point imagePoint))
 			{
 				ClearBrushCursorPreview();
 				return;
 			}
 
-			PointF imagePointF = _imageViewer.ConvertOpenGlToImagePoint(canvasPoint);
-			if (imagePointF.X < 0F || imagePointF.Y < 0F || imagePointF.X >= _imageSize.Width || imagePointF.Y >= _imageSize.Height)
-			{
-				ClearBrushCursorPreview();
-				return;
-			}
-
-			var imagePoint = new System.Drawing.Point(
-				(int)Clamp((float)Math.Round(imagePointF.X), 0F, _imageSize.Width - 1),
-				(int)Clamp((float)Math.Round(imagePointF.Y), 0F, _imageSize.Height - 1));
 			ImagePointHovered(this, new CanvasImagePointEventArgs(
 				e.CanvasButton,
 				e.Clicks,
@@ -3476,20 +3484,11 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 
 		private void RaiseImagePointMoved(CanvasMouseEventArgs e, System.Drawing.PointF canvasPoint)
 		{
-			if (_imageSize.Width <= 0 || _imageSize.Height <= 0)
+			if (!TryGetImageInputPixel(canvasPoint, clampToImage: false, out System.Drawing.Point imagePoint))
 			{
 				return;
 			}
 
-			PointF imagePointF = _imageViewer.ConvertOpenGlToImagePoint(canvasPoint);
-			if (imagePointF.X < 0F || imagePointF.Y < 0F || imagePointF.X >= _imageSize.Width || imagePointF.Y >= _imageSize.Height)
-			{
-				return;
-			}
-
-			var imagePoint = new System.Drawing.Point(
-				(int)Clamp((float)Math.Round(imagePointF.X), 0F, _imageSize.Width - 1),
-				(int)Clamp((float)Math.Round(imagePointF.Y), 0F, _imageSize.Height - 1));
 			ImagePointMoved(this, new CanvasImagePointEventArgs(
 				e.CanvasButton,
 				e.Clicks,
@@ -3501,20 +3500,11 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 
 		private void RaiseImagePointReleased(CanvasMouseEventArgs e, System.Drawing.PointF canvasPoint)
 		{
-			if (_imageSize.Width <= 0 || _imageSize.Height <= 0)
+			if (!TryGetImageInputPixel(canvasPoint, clampToImage: false, out System.Drawing.Point imagePoint))
 			{
 				return;
 			}
 
-			PointF imagePointF = _imageViewer.ConvertOpenGlToImagePoint(canvasPoint);
-			if (imagePointF.X < 0F || imagePointF.Y < 0F || imagePointF.X >= _imageSize.Width || imagePointF.Y >= _imageSize.Height)
-			{
-				return;
-			}
-
-			var imagePoint = new System.Drawing.Point(
-				(int)Clamp((float)Math.Round(imagePointF.X), 0F, _imageSize.Width - 1),
-				(int)Clamp((float)Math.Round(imagePointF.Y), 0F, _imageSize.Height - 1));
 			ImagePointReleased(this, new CanvasImagePointEventArgs(
 				e.CanvasButton,
 				e.Clicks,
@@ -3527,7 +3517,9 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 		private void OnMouseMove(object sender, CanvasMouseEventArgs e)
 		{
 			OpenGLControl openGLControl = (OpenGLControl)sender;
-			System.Drawing.PointF currentRobotyPos = _imageViewer.GetCurrentRobotPos(e.X, e.Y);
+			System.Drawing.PointF currentRobotyPos = IsImagePointInputMode
+				? _imageViewer.GetCurrentRobotPosf(e.X, e.Y)
+				: _imageViewer.GetCurrentRobotPos(e.X, e.Y);
 			if (e.CanvasButton == CanvasPointerButton.None)
 			{
 				CanvasRect<float> hoveredLabel = null;
@@ -3614,8 +3606,7 @@ namespace OpenVisionLab.ImageCanvas.ViewModels
 				_mouseDownOnExistingRoi = false;
 				_mouseDownOnDetectionOverlay = false;
 				_mouseDownStartedOutsideImage = false;
-				System.Drawing.PointF currentRobotyPos = _imageViewer.GetCurrentRobotPos(e.X, e.Y);
-				RaiseImagePointReleased(e, currentRobotyPos);
+				RaiseImagePointReleased(e, _imageViewer.GetCurrentRobotPosf(e.X, e.Y));
 				return;
 			}
 

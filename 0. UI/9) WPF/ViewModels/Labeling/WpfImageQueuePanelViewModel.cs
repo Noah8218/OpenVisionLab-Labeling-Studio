@@ -1,4 +1,5 @@
 using MvcVisionSystem._1._Core;
+using MvcVisionSystem.Yolo;
 using OpenVisionLab;
 using OpenVisionLab.Mvvm;
 using System;
@@ -37,6 +38,7 @@ namespace MvcVisionSystem
         private Action<ImageQueueSort> candidateSortChanged;
         private Func<bool> canGenerateCandidates;
         private ImageQueueSortOption selectedCandidateSort;
+        private HashSet<WpfImageQueueItem> recommendedImages = new();
         private IReadOnlyList<ImageQueueSortOption> candidateSortOptions = Array.Empty<ImageQueueSortOption>();
         private bool candidateWorkflowVisible;
         private string candidateSortUnavailableText = string.Empty;
@@ -198,7 +200,13 @@ namespace MvcVisionSystem
 
         public void RefreshInferencePresentation(bool active, IEnumerable<WpfImageQueueItem> items, string modelCaption)
         {
-            bool changed = SetProperty(ref isInferencePresentation, active, nameof(IsInferencePresentation));
+            bool modeChanged = SetProperty(ref isInferencePresentation, active, nameof(IsInferencePresentation));
+            if (modeChanged)
+            {
+                OnPropertyChanged(nameof(IsRecommendationMode));
+                UpdateRecommendationRanks();
+            }
+            bool changed = false;
             WpfImageQueueItem[] rows = (items ?? Array.Empty<WpfImageQueueItem>()).Where(item => item != null).ToArray();
             int completed = 0;
             foreach (WpfImageQueueItem row in rows)
@@ -220,7 +228,8 @@ namespace MvcVisionSystem
             OnPropertyChanged(nameof(InferenceQueueSummaryText));
             OnPropertyChanged(nameof(InferenceFilterNgText));
             OnPropertyChanged(nameof(InferenceFilterOkText));
-            if (changed) refreshInferenceView?.Invoke();
+            // Only inference filters depend on result changes. Switching modes always changes the filter.
+            if (modeChanged || (active && changed)) refreshInferenceView?.Invoke();
         }
 
         public IReadOnlyList<ImageQueueSortOption> CandidateSortOptions => candidateSortOptions;
@@ -289,10 +298,18 @@ namespace MvcVisionSystem
             get => selectedCandidateSort;
             set
             {
+                bool wasRecommended = selectedCandidateSort?.Sort == ImageQueueSort.Recommended;
                 if (value?.IsEnabled != true || !SetProperty(ref selectedCandidateSort, value)) return;
+                OnPropertyChanged(nameof(IsRecommendationMode));
+                UpdateRecommendationRanks();
                 candidateSortChanged?.Invoke(value.Sort);
+                if (wasRecommended && value.Sort != ImageQueueSort.Recommended && recommendedImages.Count == 0)
+                    RefreshCandidateSortAvailability();
             }
         }
+
+        public bool IsRecommendationMode => !IsInferencePresentation && selectedCandidateSort?.Sort == ImageQueueSort.Recommended;
+
         public System.Windows.Visibility CandidateWorkflowVisibility => candidateWorkflowVisible ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
         public ICommand GenerateCandidatesCommand => generateCandidatesCommand;
         public string GenerateCandidatesText => T("WpfCandidate.Batch.Action");
@@ -398,14 +415,120 @@ namespace MvcVisionSystem
             }
         }
 
+        private ImageQueueSort EffectiveCandidateSort => IsInferencePresentation && selectedCandidateSort?.Sort == ImageQueueSort.Recommended
+            ? ImageQueueSort.File : selectedCandidateSort?.Sort ?? ImageQueueSort.File;
+
         int IComparer.Compare(object left, object right)
         {
             if (left is not WpfImageQueueItem first || right is not WpfImageQueueItem second) return 0;
-            ImageQueueSort sort = selectedCandidateSort?.Sort ?? ImageQueueSort.File;
+            ImageQueueSort sort = EffectiveCandidateSort;
+            if (sort == ImageQueueSort.Recommended) return CompareRecommendations(first, second);
             double? firstScore = sort == ImageQueueSort.Uncertain ? first.CandidateUncertainty : sort == ImageQueueSort.Disagreement ? first.ModelDisagreement : null;
             double? secondScore = sort == ImageQueueSort.Uncertain ? second.CandidateUncertainty : sort == ImageQueueSort.Disagreement ? second.ModelDisagreement : null;
             int compared = Nullable.Compare(secondScore, firstScore);
             return compared != 0 ? compared : StringComparer.OrdinalIgnoreCase.Compare(first.FileName, second.FileName);
+        }
+
+        internal void RefreshRecommendations(IReadOnlyList<WpfImageQueueItem> rows)
+            => RefreshRecommendationsForDataset(rows, null);
+
+        internal void RefreshRecommendationsForDataset(IReadOnlyList<WpfImageQueueItem> rows, YoloDatasetSettings settings)
+        {
+            var heldOut = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var assignments = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (YoloImageSplitAssignment assignment in settings?.ImageSplitAssignments ?? Enumerable.Empty<YoloImageSplitAssignment>())
+            {
+                string split = YoloDatasetSplitService.NormalizeAssignmentSplit(assignment?.Split);
+                if (!string.IsNullOrWhiteSpace(assignment?.ImageName) && split.Length > 0)
+                    assignments.TryAdd(assignment.ImageName.Trim(), split);
+                if (IsHeldOutSplit(split) && IsContentIdentity(assignment?.SourceSha256))
+                    heldOut.Add(assignment.SourceSha256);
+            }
+
+            if (settings?.FreezeTestSplit == true)
+            {
+                foreach (YoloImageSplitAssignment assignment in settings.FrozenTestImages ?? Enumerable.Empty<YoloImageSplitAssignment>())
+                {
+                    if (!string.IsNullOrWhiteSpace(assignment?.ImageName))
+                        assignments.TryAdd(assignment.ImageName, YoloDatasetSplitService.TestMode);
+                    if (IsContentIdentity(assignment?.SourceSha256))
+                        heldOut.Add(assignment.SourceSha256);
+                }
+            }
+
+            var matchingRows = new List<WpfImageQueueItem>();
+            var splitDefaults = settings == null ? null : new YoloDatasetSettings
+            {
+                ValidationPercent = settings.ValidationPercent, TestPercent = settings.TestPercent,
+                SplitSeed = settings.SplitSeed, FreezeTestSplit = settings.FreezeTestSplit
+            };
+            foreach (WpfImageQueueItem item in rows)
+            {
+                if (item == null || !IsContentIdentity(item.CandidateContentIdentity)) continue;
+                string split = YoloDatasetSplitService.NormalizeAssignmentSplit(item.DatasetSplit);
+                string stem = Path.GetFileNameWithoutExtension(item.ImagePath);
+                if (split == YoloDatasetSplitService.TrainMode && splitDefaults != null && !string.IsNullOrWhiteSpace(stem))
+                    split = assignments.TryGetValue(stem, out string assigned) ? assigned
+                        : YoloDatasetSplitService.SelectModesForImage(stem, splitDefaults)[0];
+                if (IsHeldOutSplit(split))
+                    heldOut.Add(item.CandidateContentIdentity);
+                else if (split == YoloDatasetSplitService.TrainMode && CanRecommend(item))
+                    matchingRows.Add(item);
+            }
+
+            var representatives = new Dictionary<string, WpfImageQueueItem>(StringComparer.OrdinalIgnoreCase);
+            foreach (WpfImageQueueItem item in matchingRows)
+            {
+                string content = item.CandidateContentIdentity;
+                if (!heldOut.Contains(content)
+                    && (!representatives.TryGetValue(content, out WpfImageQueueItem existing) || CompareRecommendations(item, existing) < 0))
+                    representatives[content] = item;
+            }
+
+            HashSet<WpfImageQueueItem> updated = representatives.Values.ToHashSet();
+            foreach (WpfImageQueueItem removed in recommendedImages)
+            {
+                if (!updated.Contains(removed)) removed.RecommendationRank = 0;
+            }
+            bool wasEmpty = recommendedImages.Count == 0;
+            recommendedImages = updated;
+            if (IsRecommendationMode) UpdateRecommendationRanks();
+            if (wasEmpty != (updated.Count == 0)) RefreshCandidateSortAvailability();
+        }
+
+        private void UpdateRecommendationRanks()
+        {
+            if (!IsRecommendationMode)
+            {
+                foreach (WpfImageQueueItem item in recommendedImages) item.RecommendationRank = 0;
+                return;
+            }
+
+            int rank = 0;
+            foreach (WpfImageQueueItem item in OrderCandidateQueue(recommendedImages))
+                item.RecommendationRank = ++rank;
+        }
+
+        internal bool IsRecommended(WpfImageQueueItem item)
+            => item != null && recommendedImages.Contains(item) && CanRecommend(item);
+
+        private static bool CanRecommend(WpfImageQueueItem item)
+            => item.CandidateUncertainty is double score && double.IsFinite(score) && !item.HasSavedLabelFile
+                && !item.IsSaveRequired && !item.HasAnomalyVerdict && !ImageQueueFilterService.HasCompletedLabelWork(item)
+                && item.QualityReviewState == YoloImageQualityReviewState.Unreviewed
+                && string.Equals(item.DatasetSplit, YoloDatasetSplitService.TrainMode, StringComparison.OrdinalIgnoreCase)
+                && IsContentIdentity(item.CandidateContentIdentity);
+
+        private static bool IsContentIdentity(string value) => value?.Length == 64 && value.All(Uri.IsHexDigit);
+
+        private static bool IsHeldOutSplit(string split) => split is YoloDatasetSplitService.ValidMode or YoloDatasetSplitService.TestMode;
+
+        private static int CompareRecommendations(WpfImageQueueItem first, WpfImageQueueItem second)
+        {
+            int compared = Nullable.Compare(second.CandidateUncertainty, first.CandidateUncertainty);
+            if (compared != 0) return compared;
+            compared = StringComparer.OrdinalIgnoreCase.Compare(first.FileName, second.FileName);
+            return compared != 0 ? compared : StringComparer.OrdinalIgnoreCase.Compare(first.ImagePath, second.ImagePath);
         }
 
         public void ConfigureCandidateWorkflow(Action generate, Func<bool> canGenerate, Action<ImageQueueSort> sortChanged)
@@ -424,10 +547,13 @@ namespace MvcVisionSystem
             OnPropertyChanged(nameof(SelectAbnormalAnomalyCandidatesText));
             SetProperty(ref candidateSortUnavailableText, hasInspectionResult && hasMultipleModelResults ? string.Empty : unavailableReason ?? string.Empty, nameof(CandidateSortUnavailableText));
             ImageQueueSort sort = selectedCandidateSort?.Sort ?? ImageQueueSort.File;
+            bool canRecommend = recommendedImages.Count > 0 || sort == ImageQueueSort.Recommended;
             ImageQueueSortOption[] options = new[] {
                 new ImageQueueSortOption(ImageQueueSort.File, T("WpfCandidate.Batch.SortFile"), true, string.Empty),
                 new ImageQueueSortOption(ImageQueueSort.Uncertain, T("WpfCandidate.Batch.SortUncertain"), hasInspectionResult, hasInspectionResult ? string.Empty : unavailableReason),
-                new ImageQueueSortOption(ImageQueueSort.Disagreement, T("WpfCandidate.Batch.SortDisagreement"), hasMultipleModelResults, hasMultipleModelResults ? string.Empty : unavailableReason)
+                new ImageQueueSortOption(ImageQueueSort.Disagreement, T("WpfCandidate.Batch.SortDisagreement"), hasMultipleModelResults, hasMultipleModelResults ? string.Empty : unavailableReason),
+                new ImageQueueSortOption(ImageQueueSort.Recommended, T("WpfCandidate.Batch.SortRecommended"), canRecommend,
+                    canRecommend ? string.Empty : T("WpfCandidate.Batch.RecommendUnavailable"))
             };
             if (candidateSortOptions.SequenceEqual(options)) { RefreshCandidateCommands(); return; }
             candidateSortOptions = options;
@@ -436,12 +562,18 @@ namespace MvcVisionSystem
             if (generateCandidatesCommand is RelayCommand command) command.RaiseCanExecuteChanged();
         }
 
+        private void RefreshCandidateSortAvailability()
+            => SetCandidateSortAvailability(candidateSortOptions.Any(option => option.Sort == ImageQueueSort.Uncertain && option.IsEnabled),
+                candidateSortOptions.Any(option => option.Sort == ImageQueueSort.Disagreement && option.IsEnabled),
+                T("WpfCandidate.Batch.SortUnavailable"));
+
         public IEnumerable<WpfImageQueueItem> OrderCandidateQueue(IEnumerable<WpfImageQueueItem> items)
         {
             IEnumerable<WpfImageQueueItem> rows = items ?? Array.Empty<WpfImageQueueItem>();
-            return (selectedCandidateSort?.Sort ?? ImageQueueSort.File) switch
+            return EffectiveCandidateSort switch
             {
                 ImageQueueSort.Uncertain => rows.OrderByDescending(item => item.CandidateUncertainty.HasValue).ThenByDescending(item => item.CandidateUncertainty).ThenBy(item => item.FileName, StringComparer.OrdinalIgnoreCase),
+                ImageQueueSort.Recommended => rows.Where(IsRecommended).OrderBy(item => item, Comparer<WpfImageQueueItem>.Create(CompareRecommendations)),
                 ImageQueueSort.Disagreement => rows.OrderByDescending(item => item.ModelDisagreement.HasValue).ThenByDescending(item => item.ModelDisagreement).ThenBy(item => item.FileName, StringComparer.OrdinalIgnoreCase),
                 _ => rows.OrderBy(item => item.FileName, StringComparer.OrdinalIgnoreCase)
             };
@@ -1397,7 +1529,16 @@ namespace MvcVisionSystem
         public void ConfigureQueueSelectionWorkflow()
         {
             QueueSelectionChangedCommand = new RelayCommand<object>(ExecuteQueueSelectionChanged);
-            QueueExplicitOpenCommand = new RelayCommand<WpfImageQueueItem>(item => selectedQueueItemChanged(item), item => item != null && IsOpenSelectedImageEnabled);
+            QueueExplicitOpenCommand = new RelayCommand<WpfImageQueueItem>(item =>
+            {
+                if (IsRecommendationMode)
+                {
+                    if (ReferenceEquals(item, SelectedQueueItem) && IsRecommended(item) && IsOpenSelectedImageEnabled)
+                        OpenSelectedQueueImageCommand.Execute(null);
+                }
+                else selectedQueueItemChanged(item);
+            }, item => item != null && IsOpenSelectedImageEnabled
+                && (!IsRecommendationMode || (ReferenceEquals(item, SelectedQueueItem) && IsRecommended(item))));
         }
 
         private void ExecuteQueueSelectionChanged(object selectedItem)
@@ -1564,6 +1705,8 @@ namespace MvcVisionSystem
                 3 => item.HasInferenceResult && item.InferenceIsNg == false,
                 _ => true
             });
+            if (IsRecommendationMode)
+                return IsRecommended(item) && ImageQueueFilterService.ShouldShow(item, SearchText, SelectedFilter);
             return ImageQueueFilterService.ShouldShow(item, SearchText, SelectedFilter)
                 || (SelectedFilter == WpfImageQueueFilter.Unlabeled
                     && ReferenceEquals(item, SelectedQueueItem)
@@ -1781,9 +1924,9 @@ namespace MvcVisionSystem
 
             if (item.QualityReviewState == Yolo.YoloImageQualityReviewState.Reviewed)
             {
-                CurrentImageTaskTitleText = "품질 검수 완료";
-                CurrentImageTaskDetailText = "현재 저장 라벨이 검수 완료된 이미지입니다.";
-                CurrentImageTaskBadgeText = "검수 완료";
+                CurrentImageTaskTitleText = T("WpfImageQueue.Current.QualityReviewed.Title");
+                CurrentImageTaskDetailText = T("WpfImageQueue.Current.QualityReviewed.Detail");
+                CurrentImageTaskBadgeText = T("WpfImageQueue.Current.QualityReviewed.Badge");
                 CurrentImageTaskKey = "QualityReviewed";
                 CurrentImageTaskToolTip = BuildCurrentImageTaskToolTip(
                     item.FileName,

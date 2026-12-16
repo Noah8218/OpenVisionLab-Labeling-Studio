@@ -1,72 +1,79 @@
 # OpenVisionLab Labeling Studio
 
-A Windows desktop tool for labeling industrial images, training and comparing models, and running inference on one PC.
+Label industrial images, train models and compare their mistakes on one Windows PC. With Smart Mask, you can correct a rough outline with a few clicks and review the result before saving.
 
-[![Version 0.4.5](https://img.shields.io/badge/version-0.4.5-blue)](Directory.Build.props)
+[![Version 0.5.0](https://img.shields.io/badge/version-0.5.0-blue)](Directory.Build.props)
 ![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)
 ![.NET 8](https://img.shields.io/badge/.NET-8-512BD4)
 [![MIT License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![CI](https://github.com/Noah8218/OpenVisionLab-Labeling-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/Noah8218/OpenVisionLab-Labeling-Studio/actions/workflows/ci.yml)
+[![Public CI](https://img.shields.io/github/actions/workflow/status/Noah8218/OpenVisionLab-Labeling-Studio/ci.yml?branch=main&label=public%20CI)](https://github.com/Noah8218/OpenVisionLab-Labeling-Studio/actions/workflows/ci.yml)
 
 English | [한국어](README.ko.md)
 
-![Smart Mask labels 20 capsules individually and restores all 20 masks when the photo reopens](docs/tutorial/images/readme/ko/hero-smart-mask.gif)
+![Smart Mask first selects both capsules. After correction, only the left capsule remains blue when the image reopens.](docs/tutorial/images/readme/en/hero-smart-mask.gif)
 
-**One photo, 20 separate masks.** Draw a box around each capsule, check the outline proposed by Smart Mask and confirm it. Save the labels, then reopen the photo to check all 20 masks.
+**Keep only the left capsule.** The first mask connects two capsules across a strip of background. Mark the left capsule to keep it and the right one to exclude it. Compare the two corrections, choose **With prior mask**, then confirm and save. The blue label is still there when you reopen the image.
 
-[Watch the 12-second MP4](docs/tutorial/images/readme/ko/hero-smart-mask.mp4) · [English interface example](docs/tutorial/images/readme/en/hero-smart-mask.mp4) · [Build and try it](#try-it-in-3-steps)
-
-The demo uses the Korean interface of a development build. Controls may look different in the public version. It omits drag motion and waiting time. Photo from [VisA](https://github.com/amazon-science/spot-diff) by Yang Zou et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The capsule outlines were added in the app.
+[Watch the 11-second demo](docs/tutorial/images/readme/en/hero-smart-mask.mp4) · [Build and try it](#try-it-in-3-steps) · Captured in the app with a VisA photo. Idle time omitted.
 
 ## Supported tasks
 
 | Object detection | Segmentation | Anomaly detection |
 | --- | --- | --- |
-| [![Washer boxes](docs/tutorial/images/readme/en/detection-washer.png)](#object-detection) | [![Bubble masks](docs/tutorial/images/readme/en/segmentation-bubble.png)](#segmentation-and-smart-mask) | [![Hexagon OK/NG decisions](docs/tutorial/images/readme/en/anomaly-grid-disk.png)](#anomaly-detection) |
+| [![Box around a bent PCB pin](docs/tutorial/images/readme/en/detection-washer.png)](#object-detection) | [![Separating two capsules](docs/tutorial/images/readme/en/segmentation-bubble.png)](#segmentation-and-smart-mask) | [![Capsule photos and their review status](docs/tutorial/images/readme/en/anomaly-grid-disk.png)](#anomaly-detection) |
 | **Ground truth:** axis-aligned boxes | **Ground truth:** polygons and pixel masks | **Ground truth:** reviewed image-level OK/NG decisions |
 | **Models:** YOLOv5, YOLOv8, YOLO11 | **Models:** YOLOv8-seg, YOLO11-seg, U-Net | **Models:** YOLOv8/YOLO11 classification, PatchCore (pilot) |
 
+**3D labeling.** With the 3D viewer components installed, you can edit C3D height-map masks and label points in supported ASCII PLY and PCD files. The original scan stays intact.
+
 ## Workflow
 
-Work moves through **Dataset, Labeling, Training, Model comparison, and Inference**.
+**Dataset → Labeling → Training → Model Comparison → Inference**
 
-Set the image folders, classes, and splits in a recipe. Save ground truth in Labeling, train with the selected runtime, compare results under the same evaluation conditions, and explicitly set the inspection model before running inference.
+Set up image folders, classes and splits in a recipe. Label the images and train two models on the same data. Open a disagreement in Labeling, check the ground truth, then return to the comparison. If you save a correction, re-evaluate the models before choosing one for inspection.
 
 ## AI proposes candidates
 
 AI results are candidates for review.<br>
 The operator confirms the result and saves the labels as separate actions.<br>
-Setting the inspection model is a separate step; finishing training does not replace it.
+Training leaves the inspection model unchanged until you choose a replacement.
 
 ## Task details
 
 ### Object detection
 
-![Washer inspection with four washers and one defective washer](docs/tutorial/images/readme/en/detection-washer.png)
+![Close-up of a bent pin boxed beside straight pins on a VisA PCB1 board](docs/tutorial/images/readme/en/detection-washer.png)
 
-The actual app shows five saved boxes: four washers and one defective washer.
+Compare the bent pin in VisA PCB1 `002.JPG` with the straight pins beside it. The single box is a reference label derived from the authors’ defect mask. Check that it encloses the full bend.
 
-Draw a box around the actual object or defect, check its class and bounds, then select **Save labels**.
-Choose two-point drag or four extreme points; clicking top, bottom, left, then right creates an ordinary axis-aligned box.
-For an image without a target, explicitly mark **No object**.
-Select a class with **1–9**; **Ctrl+Enter** saves and advances to the next image.
+Draw a box around the object, check its class and bounds, then select **Save labels**.
+Choose a two-point drag or click the top, bottom, left and right extremes to create an axis-aligned box.
+
+- **Same position.** Use **Copy original position** to copy the saved labels from the previous image without moving them.
+- **Small shift.** If the previous image has one saved box and the current image has no labels or pending edits, choose **Locate previous box**. Check the overlapping match, select **Apply match**, then save.
+- **No target.** Mark the image as **No object**.
+
+Use **1–9** to select a class and **Ctrl+Enter** to save and advance.
 
 ### Segmentation and Smart Mask
 
-![Nine saved bubble masks in the actual app](docs/tutorial/images/readme/en/segmentation-bubble.png)
+![Smart Mask with an inclusion point on the left capsule and an exclusion point on the right](docs/tutorial/images/readme/en/segmentation-bubble.png)
 
-Nine bubble regions are saved as masks in this film inspection example.
+In `002.JPG` from VisA’s capsules set, the goal is to label one whole capsule. The green point keeps the left capsule and the red point excludes its neighbor. The operator created this mask in the app. VisA’s original masks mark defects.
 
-Use polygons, the brush, or the eraser to describe the boundary.
-In a segmentation recipe, enable **Automatic contour** in **Labeling options** once. Drawing a starting box then generates a MobileSAM candidate.
-To correct a mask, add inclusion or exclusion points one at a time, select **Regenerate candidate**, and compare **Previous candidate** with **Current candidate**.
-Select **Confirm** for the displayed candidate or **Skip** to discard it. Confirmation updates the working annotation; **Save labels** writes it to ground-truth files. Candidate generation and switching do not save files. **Ctrl+Enter** saves and advances.
+1. **Start with a box.** In a segmentation recipe, turn on **Auto contour** in **Labeling options** and draw a starting box to get a MobileSAM candidate.
+2. **Refine the boundary.** To refine the candidate, click to include a point or Alt+click to exclude one. Each point recalculates the mask. Choose **Full** to recalculate the whole mask with the next point, or **Local** to add or remove the connected region while keeping your manual edits.
+3. **Compare corrections.** Use **Previous** and **Next** to revisit correction steps, and compare **Standard** with **With prior mask** when both are available. You can also paint or erase directly on the candidate to fix its boundary.
+4. **Save the selected mask.** Choose **Confirm label** for the displayed mask to make it an editable label, then **Save labels** to write it to the ground-truth files. To dismiss an unwanted candidate before confirmation, choose **Skip** in Candidate Review. **Ctrl+Enter** saves and opens the next unfinished image.
+
+Generating, correcting, or switching candidates leaves ground-truth files unchanged. You can also label manually with a polygon, brush or eraser.
+
 
 ### Anomaly detection
 
-![Hexagon grid with four normal, four anomaly and four undecided images](docs/tutorial/images/readme/en/anomaly-grid-disk.png)
+![Close-up of a leaking capsule in VisA photo 048.JPG, with image review status on the left](docs/tutorial/images/readme/en/anomaly-grid-disk.png)
 
-This generated hexagon example shows manual image decisions: four normal, four anomaly, and four still undecided.
+The enlarged photo shows a leak in VisA capsule image `048.JPG`. The authors classified the whole image as anomalous. The queue on the left shows their labels for eight photos, four normal and four anomalous. Four more await review.
 
 Select **Normal (OK)** or **Anomalous (NG)** to save the image decision and advance to the next unreviewed image.
 Boxes and masks are optional. **G** switches the image queue to grid view.
@@ -75,7 +82,7 @@ PatchCore returns an image decision, score/threshold, location candidates, and a
 
 ## Try it in 3 steps
 
-1. Clone `https://github.com/Noah8218/OpenVisionLab-Labeling-Studio.git` and enter the repository directory.
+1. Clone `https://github.com/Noah8218/OpenVisionLab-Labeling-Studio.git` and open the repository folder.
 2. Build and launch the app with the two commands in [Build from source](#build-from-source).
 3. Create an object-detection recipe with `datasets/object-detection/coco128/coco128/images/train2017` as the source image folder. Choose a separate empty output folder, set the classes, then open Labeling. See the [included sample notices](datasets/object-detection/coco128/coco128/README.txt).
 
@@ -88,7 +95,7 @@ Python and weights are model-specific requirements for training, inference, and 
 3. Open Labeling, annotate or review images, and save the labels or OK/NG decisions.
 4. Open Training, select the model runtime, run Dataset Health, and check the training settings before starting.
 5. Compare trained results under the same evaluation conditions. Explicitly set the inspection model and save the settings.
-6. Open Inference, check the model and images, then run inference. Review AI candidates; confirming a candidate and saving labels are separate actions.
+6. In Inference, check the model and images, then run inference. In Candidate Review, use **Class** and **Confidence** to choose which candidates to show. Bulk confirmation applies only to eligible candidates currently shown. Save confirmed labels in Labeling.
 
 See the [step-by-step manual](docs/tutorial/README.md), [visual guide](docs/tutorial/labeling-workbench-tutorial.html), or [single-file guide](docs/tutorial/labeling-workbench-tutorial-standalone.html) for the full workflow.
 
@@ -107,13 +114,16 @@ A recipe shares source images, canonical class order, ground truth, train/valid/
 Recipe save or training start records a content-based `dsv2-...` dataset version and SHA-256 identities; identical content reuses the version, while changed labels or splits create a new version.
 The Dataset view shows the recorded version, and trained-model history records the version used.
 On the **Runtime** tab of **Training**, selecting a registered model switches its Python executable, runtime folder, and communication script together; select the runtime folder if initial discovery fails.
-Compare models with matching dataset identities, classes, splits, and evaluation settings; different conditions are shown as differences rather than a ranking.
 
-![Two models trained on one dataset version, compared on the test split, set as the inspection model, then used for inference](docs/tutorial/images/readme/en/multimodel-comparison.gif)
+Compare models on the same dataset version, classes, split, and evaluation settings. The comparison flags differences in these conditions. For a disputed image, use **Check in labeling** to inspect its ground truth, then choose **Return to model comparison**. If you corrected and saved ground truth or the evaluation is out of date, choose **Re-evaluate model** before setting the inspection model.
 
-Train YOLOv8n and YOLO11n on the same dataset version, compare them on the test split, set the better model as the inspection model, then run inference. [Watch the MP4](docs/tutorial/images/readme/en/multimodel-comparison.mp4). (Training time omitted.)
+![Filter for errors, inspect the original PCB image and its labels, then return to the same comparison](docs/tutorial/images/readme/en/multimodel-comparison.gif)
+
+**Both models flagged this board. Did they find the same defects?** The error filter narrows 442 test images to 32 with a missed or extra detection. Open image `003.JPG` in Labeling, hide the boxes to see the burn, then return to the same comparison. [Watch the 10.8-second demo](docs/tutorial/images/readme/en/multimodel-comparison.mp4). The recording uses saved evaluation results and omits idle time.
 
 ## Results on real PCB images
+
+In this test, YOLOv8n missed fewer defective images (3 versus 8). YOLO11n rejected fewer normal images (1 versus 4). The better choice depends on which error costs more on your line.
 
 The workflow above was also run end to end on 1,105 real PCB photos (1358×1104) from VisA PCB4. Boxes made from the dataset's defect masks were imported as YOLO labels on the dataset's own split (test: 40 defective, 402 normal images). YOLOv8n and YOLO11n were trained in the app, compared on the test split, and converted to TensorRT engines with the edge runtime.
 
@@ -122,9 +132,13 @@ The workflow above was also run end to end on 1,105 real PCB photos (1358×1104)
 | YOLOv8n | 0.747 | 3 / 40 | 4 / 402 | 0.76 ms |
 | YOLO11n | 0.723 | 8 / 40 | 1 / 402 | 0.82 ms |
 
-![YOLOv8n on a VisA PCB4 test image: three defects found, one small defect missed](docs/tutorial/images/readme/visa-pcb4-test-result.png)
+![Both models detect dirt on the connector. Only YOLOv8n detects the burn at the upper right.](docs/tutorial/images/readme/visa-pcb4-test-result.png)
 
-Green boxes are found defects, the orange box is a missed defect, and thin white boxes are ground truth. Confidence 0.25, input 960 px, RTX 4070 SUPER. These results come from one dataset with 40 defective test images and are not evidence of production accuracy. Image source: VisA (Zou et al., ECCV 2022), [CC BY 4.0](https://github.com/amazon-science/spot-diff).
+Both models flagged VisA PCB4 test image `003.JPG` as defective. The two crops show the same region. YOLOv8n found both defects. YOLO11n found the dirt on the connector and missed the burn at the upper right. Solid boxes show detections and their confidence scores. The dashed box marks the missed defect.
+
+The comparison used a confidence threshold of 0.25, a 960 px input and an RTX 4070 SUPER. Results from 40 defective images in one dataset do not establish production accuracy.
+
+The capsule and PCB photos come from [VisA](https://github.com/amazon-science/spot-diff) (Yang Zou et al., ECCV 2022), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The examples use crops, annotations, boxes derived from the authors’ masks and model predictions.
 
 ## Build from source
 
@@ -166,22 +180,23 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x6
 .\scripts\start-labeling-workbench.ps1 -AppMode Publish
 ```
 
-The versioned self-contained folder is `artifacts\publish\Release\win-x64\0.4.5`. Extract the portable ZIP into a new folder, verify the manifests, then run `OpenVisionLab.LabelingStudio.exe`. The release and publish manifests record source/build identity and the full payload's SHA-256 hashes.
+The local bundle goes into `artifacts\publish\Release\win-x64\0.5.0` because the script reads the numeric `VersionPrefix`. For a portable ZIP, extract to a new folder, verify the manifests and run `OpenVisionLab Labeling Studio.exe`. The manifests identify the source and build and list SHA-256 hashes for all payload files.
 
-The example launcher resolves the Publish folder from the version in `Directory.Build.props`; no local configuration is needed for the default bundle. An explicit `-ConfigPath` takes precedence over `config/labeling-runtime.local.json`, which takes precedence over the example. See [launcher configuration](docs/tutorial/BUILD_AND_RUNTIME.md#launcher-configuration) for custom bundles.
+The example launcher resolves the Publish folder from `VersionPrefix` in `Directory.Build.props`; no local configuration is needed for the default bundle. An explicit `-ConfigPath` takes precedence over `config/labeling-runtime.local.json`, which takes precedence over the example. See [launcher configuration](docs/tutorial/BUILD_AND_RUNTIME.md#launcher-configuration) for custom bundles.
 
 ### Package verification
 
 Verify the existing package without changing it:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x64.ps1 -Configuration Release -ReleaseVersion 0.4.5 -VerifyOnly
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x64.ps1 -Configuration Release -ReleaseVersion 0.5.0 -VerifyOnly
 ```
 
 ### Environment check CLI
+Run from the folder containing the executable.
 
-```text
-OpenVisionLab.LabelingStudio.exe --environment-self-test --json
+```powershell
+& '.\OpenVisionLab Labeling Studio.exe' --environment-self-test --json
 ```
 
 The read-only check runs before WPF startup and emits one JSON document. For PowerShell automation, use `Start-Process -Wait` with redirected standard output. Exit codes are `0` (ready), `2` (needs attention), `64` (invalid arguments), and `70` (check failed).
@@ -211,7 +226,9 @@ See [Runtime limitations](docs/tutorial/BUILD_AND_RUNTIME.md#limitations) for ar
 
 ## Version
 
-Current version: **0.4.5** ([version source](Directory.Build.props)), [Release notes](RELEASE_NOTES.md)
+Current version **0.5.0** · [Version source](Directory.Build.props) · [Release notes](RELEASE_NOTES.md)
+
+You can now correct a single region in Smart Mask. For box labels, preview where the previous box fits in the next image. After fixing a label, return to model comparison to re-evaluate the models. Marking one image complete or incomplete now updates only that row in a large queue.
 
 - **0.4.5** — The README now shows how to label 20 capsules in one photo. Application behavior is unchanged.
 - **0.4.4** — Label import now saves the split chosen for imported images, so reopening the recipe no longer re-splits them by percentage. Adds results on real PCB images (VisA PCB4) to this README.

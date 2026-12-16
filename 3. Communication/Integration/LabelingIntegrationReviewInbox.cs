@@ -1,6 +1,8 @@
 using OpenVisionLab.Integration.Contracts;
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -28,11 +30,35 @@ namespace MvcVisionSystem._3._Communication.Integration
         string WorkspaceRoot, IntegrationApplicationIdentity ConsumerBuild, string ProductAssemblySha256,
         string ListenAddress = null, int ListenPort = 0, string SharedKeyPath = null);
 
+    public readonly record struct C3DGridCell(int Row, int Column);
+
+    public sealed record C3DReviewReturn(C3DReviewSourceIdentity Source, int Revision, string ReviewSha256,
+        string LabelBookSha256, string DefectCode, ImmutableArray<C3DGridCell> Added, ImmutableArray<C3DGridCell> Removed);
+
+    internal enum C3DCellChange { None, Added, Removed }
+
+    internal sealed class C3DReviewComparison
+    {
+        private readonly BitArray original;
+
+        internal C3DReviewComparison(C3DReviewCandidate candidate)
+        {
+            original = new BitArray(candidate.Source.SampleCount);
+            foreach (var cell in candidate.Region.Cells)
+                original[cell.Row * candidate.Source.Width + cell.Column] = true;
+        }
+
+        internal C3DCellChange At(int index, bool saved) => original[index] == saved ? C3DCellChange.None
+            : saved ? C3DCellChange.Added : C3DCellChange.Removed;
+    }
+
     public sealed class LabelingIntegrationReviewInbox : IAsyncDisposable
     {
         public const string Argument = "--integration-review-inbox";
         private readonly HashSet<Guid> attempted = new();
         private readonly HashSet<string> reported = new(StringComparer.Ordinal);
+        private readonly object c3dAdmissionGate = new();
+        private readonly Dictionary<Guid, string> c3dHandoffDigests = new();
         private readonly LabelingIntegrationTcpExchange transport;
         private bool disposed;
         private static readonly JsonSerializerOptions JsonOptions = new()
@@ -133,11 +159,16 @@ namespace MvcVisionSystem._3._Communication.Integration
                 if (!Guid.TryParseExact(Path.GetFileName(directory), "D", out Guid id) || attempted.Contains(id)) continue;
                 try
                 {
+                    lock (c3dAdmissionGate)
+                    {
+                        if (c3dHandoffDigests.ContainsKey(id)) continue;
+                    }
                     string handoffPath = LabelingIntegrationExchange.RequireContainedPath(root, id.ToString("D") + "/" + IntegrationTransactionLayout.HandoffFileName);
                     if (!File.Exists(handoffPath)) continue; // TCP transfer has not yet committed the Handoff.
                     if (new FileInfo(handoffPath).Length > 1024 * 1024) throw new InvalidDataException("Handoff envelope is too large.");
                     IntegrationHandoffV2 handoff = LabelingIntegrationExchange.ReadHandoffEnvelope(Configuration.ExchangeRoot, id);
-                    if (handoff.Context.ConsumerBuild.ApplicationId != LabelingIntegrationExchange.ApplicationId) continue;
+                    if (handoff.Context.ConsumerBuild.ApplicationId != LabelingIntegrationExchange.ApplicationId
+                        || LabelingIntegrationExchange.HasC3DReviewMarker(handoff)) continue;
                     bool hasResult = File.Exists(LabelingIntegrationExchange.RequireContainedPath(directory, IntegrationTransactionLayout.ResultFileName));
                     bool retained = Directory.Exists(LabelingIntegrationExchange.RequireContainedPath(Configuration.WorkspaceRoot, id.ToString("D")));
                     if (hasResult && retained && IsConfirmed(id, directory)) continue;
@@ -146,17 +177,110 @@ namespace MvcVisionSystem._3._Communication.Integration
                         // A partial/busy transfer is not an attempted review. Retry discovery after
                         // all immutable input bytes pass the existing validator and build correlation.
                         LabelingIntegrationExchange.ReadReviewInput(Configuration.ExchangeRoot, id, Configuration.ConsumerBuild);
-                        found.Add(id);
+                        lock (c3dAdmissionGate)
+                        {
+                            if (c3dHandoffDigests.ContainsKey(id)) continue;
+                            found.Add(id);
+                        }
                         break;
                     }
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is ArgumentException
                     || ex is JsonException || ex is IntegrationContractException)
                 {
                     if (reported.Add(id.ToString("D") + ":" + ex.Message)) report?.Invoke("왕복 요청 확인 실패: " + id + " · " + ex.Message);
                 }
             }
             return found;
+        }
+
+        /// <summary>Enumerates verified C3D candidates on demand without retaining their grids in the inbox.</summary>
+        public IEnumerable<C3DReviewCandidate> DiscoverC3D(Action<string> report = null)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            string root = LabelingIntegrationExchange.RequireContainedPath(Configuration.ExchangeRoot, IntegrationTransactionLayout.TransactionsDirectoryName);
+            if (!Directory.Exists(root)) yield break;
+
+            foreach (string directory in Directory.EnumerateDirectories(root).OrderBy(value => value, StringComparer.Ordinal))
+            {
+                if (!Guid.TryParseExact(Path.GetFileName(directory), "D", out Guid id) || id == Guid.Empty)
+                    continue;
+                C3DReviewCandidate candidate = null;
+                try
+                {
+                    string handoffPath = LabelingIntegrationExchange.RequireContainedPath(directory, IntegrationTransactionLayout.HandoffFileName);
+                    if (File.Exists(handoffPath))
+                        candidate = ReadC3D(id, discovering: true);
+                }
+                catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException
+                    or ArgumentException or JsonException or Newtonsoft.Json.JsonException or IntegrationContractException)
+                {
+                    report?.Invoke($"C3D review request {id:D}: {exception.Message}");
+                }
+                if (candidate != null) yield return candidate;
+            }
+        }
+
+        public C3DReviewCandidate ReadC3D(Guid transactionId) => ReadC3D(transactionId, discovering: false);
+
+        /// <summary>Read the pinned latest review as a row-major delta from the original candidate, without publishing a result.</summary>
+        public C3DReviewReturn ReadC3DReviewReturn(Guid transactionId, string recipeName, int expectedRevision, string expectedReviewSha256)
+        {
+            C3DReviewCandidate candidate = ReadC3D(transactionId);
+            var source = C3DReviewSourceIdentity.From(candidate, recipeName);
+            var book = C3DReviewRevisionStore.LoadBook(recipeName)
+                ?? throw new InvalidDataException("The C3D review requires the recipe's pinned label book.");
+            var file = C3DReviewRevisionStore.ReadLatest(Configuration.WorkspaceRoot, source, candidate.Source, book);
+            if (file == null || file.Review.Revision != expectedRevision
+                || !file.Sha256.Equals(expectedReviewSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The requested C3D review is missing or no longer current.");
+
+            C3DGridCell Cell(int index) => new(index / source.Width, index % source.Width);
+            var comparison = new C3DReviewComparison(candidate);
+            var saved = new BitArray(candidate.Source.SampleCount);
+            var added = ImmutableArray.CreateBuilder<C3DGridCell>();
+            foreach (int index in file.Review.Cells)
+            {
+                saved[index] = true;
+                if (comparison.At(index, true) == C3DCellChange.Added)
+                    added.Add(Cell(index));
+            }
+            var removed = candidate.Region.Cells.Select(cell => cell.Row * source.Width + cell.Column)
+                .Where(index => comparison.At(index, saved[index]) == C3DCellChange.Removed).Order().Select(Cell);
+            return new C3DReviewReturn(source, file.Review.Revision, file.Sha256, book.RevisionSha256,
+                file.Review.Defect.Code, added.ToImmutable(), removed.ToImmutableArray());
+        }
+
+        private C3DReviewCandidate ReadC3D(Guid transactionId, bool discovering)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            var (directory, path, envelope) = LabelingIntegrationExchange.CaptureC3DReviewHandoff(Configuration.ExchangeRoot, transactionId);
+            lock (c3dAdmissionGate)
+            {
+                CheckC3DHandoffDigest(transactionId, envelope.Sha256);
+            }
+            IntegrationHandoffV2 handoff = LabelingIntegrationExchange.ParseReviewHandoff(envelope, transactionId);
+            if (discovering && (!LabelingIntegrationExchange.HasC3DReviewMarker(handoff)
+                || handoff.Context.ConsumerBuild.ApplicationId != LabelingIntegrationExchange.ApplicationId))
+                return null;
+
+            C3DReviewCandidate candidate = LabelingIntegrationExchange.ReadC3DReviewInput(
+                directory, path, envelope, handoff, Configuration.ConsumerBuild);
+            lock (c3dAdmissionGate)
+            {
+                CheckC3DHandoffDigest(transactionId, envelope.Sha256);
+                c3dHandoffDigests[transactionId] = envelope.Sha256;
+            }
+            return candidate;
+        }
+
+        private void CheckC3DHandoffDigest(Guid transactionId, string handoffSha256)
+        {
+            if (c3dHandoffDigests.TryGetValue(transactionId, out string knownDigest) && knownDigest != handoffSha256)
+            {
+                c3dHandoffDigests[transactionId] = null;
+                throw new InvalidDataException("The accepted C3D handoff changed and is quarantined for this inbox session.");
+            }
         }
 
         public void MarkAttempted(Guid transactionId) => attempted.Add(transactionId);

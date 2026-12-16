@@ -20,8 +20,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ovl_edge.cli.bench import judgment_changes, summarize_judgments, validate_judgment_names
 from ovl_edge.cli.serve import load_runner
-from ovl_edge.decision import DecisionRule, ResultCode, decide
+from ovl_edge.decision import DecisionRule, decide
 from ovl_edge.pipeline import percentile
 from ovl_edge.runners import Detector
 from ovl_edge.spec import ModelSpec
@@ -44,7 +45,11 @@ def main(argv: list[str] | None = None) -> int:
     model_dir = Path(args.model_dir)
     spec = ModelSpec.load(model_dir / "model_spec.json")
     rule = DecisionRule.from_dict(json.loads(Path(args.rule).read_text(encoding="utf-8")))
+    if rule is None:
+        raise SystemExit("Judgment rule is missing no_detection_verdict")
     paths = read_list(args.images, args.list)
+    names = [p.name for p in paths]
+    validate_judgment_names(names)
     images = [cv2.imread(str(p), cv2.IMREAD_COLOR) for p in paths]
     truth = [bool((Path(args.labels) / (p.stem + ".txt")).read_text(encoding="utf-8").strip()) for p in paths]
 
@@ -63,15 +68,18 @@ def main(argv: list[str] | None = None) -> int:
                 times.append((time.perf_counter() - t0) * 1e3)
                 if rep == 0:
                     codes.append(decide(dets, rule).code)
-        esc = sum(1 for c, t in zip(codes, truth) if t and c == ResultCode.PASS)
-        fr = sum(1 for c, t in zip(codes, truth) if not t and c == ResultCode.NG)
+        judgment = summarize_judgments(names, truth, codes, rule)
+        esc, fr = judgment["missed_ng"], judgment["false_ng"]
         if reference is None:
             reference = codes
         agree = sum(1 for a, b in zip(codes, reference) if a == b) / len(codes)
         row = {"runtime": runtime, "precision": getattr(runner, "precision", None), "images": len(images), "timed": len(times),
                "ms": {"p50": percentile(times, 0.5), "p99": percentile(times, 0.99), "mean": float(np.mean(times))},
                "throughput_seq_per_s": 1000.0 / float(np.mean(times)),
-               "escapes": esc, "ng": sum(truth), "false_rejects": fr, "ok": len(truth) - sum(truth), "agreement_with_first": agree}
+               "escapes": esc, "ng": sum(truth), "false_rejects": fr, "ok": len(truth) - sum(truth), "agreement_with_first": agree,
+               "judgment": judgment}
+        if rows:
+            row["judgment_vs_first"] = judgment_changes(rows[0]["judgment"], judgment)
         rows.append(row)
         print(f"{runtime:12s} p50 {row['ms']['p50']:6.2f} p99 {row['ms']['p99']:6.2f} ms  {row['throughput_seq_per_s']:6.1f}/s  "
               f"escape {esc}/{row['ng']} false_reject {fr}/{row['ok']}  agree {agree:.4f}", flush=True)

@@ -38,15 +38,33 @@ namespace MvcVisionSystem._1._Core
             this.imageSnapshotAccessor = imageSnapshotAccessor ?? throw new ArgumentNullException(nameof(imageSnapshotAccessor));
         }
 
+        internal static bool MatchesReviewedInput(PythonModelCommunication communication, string imagePath, PythonModelRuntimeLockArtifact reviewedInput)
+        {
+            if (reviewedInput == null || (string.Equals(imagePath, reviewedInput.Path, StringComparison.Ordinal)
+                && ModelArtifactStoreService.Verify(imagePath, reviewedInput.Sha256))) return true;
+
+            communication.SetLastError("The reviewed input path or contents changed before inference.");
+            return false;
+        }
+
         public bool TrySendCurrentImageForDetection(
             PythonModelCommunication communication,
             int detectionTimeoutSeconds = 30)
+            => TrySendCurrentImageForDetection(communication, detectionTimeoutSeconds, null);
+
+        internal bool TrySendCurrentImageForDetection(
+            PythonModelCommunication communication,
+            int detectionTimeoutSeconds,
+            PythonModelRuntimeLockArtifact reviewedInput)
         {
             if (communication == null)
             {
                 AppLog.ABNORMAL("YOLO 검사 통신이 초기화되지 않았습니다.");
                 return false;
             }
+
+            LabelingImageSnapshot reviewedImage = reviewedInput == null ? null : CaptureCurrentImageSnapshot();
+            if (!MatchesReviewedInput(communication, reviewedImage?.ImagePath, reviewedInput)) return false;
 
             if (DisplayManager.ImageSrc == null || DisplayManager.ImageSrc.Empty())
             {
@@ -59,7 +77,7 @@ namespace MvcVisionSystem._1._Core
             using (Bitmap bitmap = BitmapConverter.ToBitmap(DisplayManager.ImageSrc))
             {
                 LabelingProjectData data = dataAccessor();
-                LabelingImageSnapshot image = CaptureCurrentImageSnapshot();
+                LabelingImageSnapshot image = reviewedImage ?? CaptureCurrentImageSnapshot();
                 DetectionRequestContext context = DetectionRequestContext.Capture(image, bitmap.Size);
                 string requestId = Guid.NewGuid().ToString("N");
                 string imageId = BuildImageId(context);
@@ -74,7 +92,7 @@ namespace MvcVisionSystem._1._Core
                         context.ImagePath,
                         modelSettings?.MinimumDetectionConfidence ?? 0.25F,
                         modelSettings?.GetProtocolModelName() ?? "yolov5")
-                    : communication.SendData(PythonModelCommunication.CommandLearning.StartDefect.ToString(), bitmap);
+                    : reviewedInput == null && communication.SendData(PythonModelCommunication.CommandLearning.StartDefect.ToString(), bitmap);
                 if (!sent)
                 {
                     ClearPendingDetectionContext();

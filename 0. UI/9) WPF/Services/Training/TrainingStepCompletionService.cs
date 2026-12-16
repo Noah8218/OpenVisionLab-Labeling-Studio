@@ -114,14 +114,27 @@ namespace MvcVisionSystem
             bool isSaveRequired,
             YoloImageReviewState reviewState,
             YoloImageQualityReviewState qualityReviewState)
+            : this(isLabeled, isSaveRequired, reviewState, qualityReviewState, hasSavedLabelFile: false)
+        {
+        }
+
+        public TrainingStepQueueState(
+            bool isLabeled,
+            bool isSaveRequired,
+            YoloImageReviewState reviewState,
+            YoloImageQualityReviewState qualityReviewState,
+            bool hasSavedLabelFile)
         {
             IsLabeled = isLabeled;
             IsSaveRequired = isSaveRequired;
             ReviewState = reviewState;
             QualityReviewState = qualityReviewState;
+            HasSavedLabelFile = hasSavedLabelFile;
         }
 
         public bool IsLabeled { get; }
+
+        public bool HasSavedLabelFile { get; }
 
         public bool IsSaveRequired { get; }
 
@@ -141,9 +154,9 @@ namespace MvcVisionSystem
                 }
 
                 return IsLabeled
+                    || HasSavedLabelFile
                     || ReviewState == YoloImageReviewState.Confirmed
-                    || ReviewState == YoloImageReviewState.Skipped
-                    || ReviewState == YoloImageReviewState.NoCandidate;
+                    || ReviewState == YoloImageReviewState.Skipped;
             }
         }
     }

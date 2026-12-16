@@ -10,7 +10,8 @@ namespace MvcVisionSystem.Yolo
         RasterMaskPng,
         YoloSegmentation,
         CocoPolygonSegmentation,
-        CvatPolygon
+        CvatPolygon,
+        LabelStudioPolygon
     }
 
     public enum SegmentationSemantic
@@ -217,6 +218,17 @@ namespace MvcVisionSystem.Yolo
                     Lost(SegmentationSemantic.InstanceGrouping, "Independent polygons do not retain one-object component grouping."),
                     Lost(SegmentationSemantic.ZOrder, "The current exporter writes z_order=0 for every polygon."),
                     Lost(SegmentationSemantic.RemoveUnderlyingProvenance, "CVAT polygons contain final geometry only.")
+                },
+                [SegmentationInterchangeTarget.LabelStudioPolygon] = new[]
+                {
+                    Conditional(SegmentationSemantic.ClassIdentity, "Polygon labels use class names and omit the source class indices."),
+                    Conditional(SegmentationSemantic.PolygonGeometry, "Vertices are normalized against the image bounds and exported as percentages rounded to six decimal places."),
+                    Conditional(SegmentationSemantic.RasterPixels, "Raster geometry is exported as polygon contours without source mask pixels."),
+                    Lost(SegmentationSemantic.Holes, "Label Studio polygon results omit cutout rings."),
+                    Conditional(SegmentationSemantic.MultipleComponents, "Components are exported as separate polygon results."),
+                    Lost(SegmentationSemantic.InstanceGrouping, "Generated result IDs identify individual polygons and omit the shared source object ID."),
+                    Lost(SegmentationSemantic.ZOrder, "Label Studio polygon results omit source z-order."),
+                    Lost(SegmentationSemantic.RemoveUnderlyingProvenance, "Label Studio polygon results contain final geometry only.")
                 }
             };
 

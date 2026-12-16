@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Windows.Input;
 using MvcVisionSystem.Yolo;
@@ -52,6 +53,7 @@ namespace MvcVisionSystem
             () => Array.Empty<WpfObjectReviewObjectSnapshot>();
         private static readonly Func<WpfObjectReviewMutationResult, bool> RejectObjectReviewMutation =
             _ => false;
+        private readonly ObjectReviewDuplicateBoxIndex duplicateBoxIndex = new();
         private readonly List<string> recipeMetadataTags = new List<string>();
         private string summaryText = "\uD604\uC7AC \uC774\uBBF8\uC9C0 \uAC1D\uCCB4 \uC5C6\uC74C";
         private string selectedObjectTaskTitleText = "\uC120\uD0DD \uB77C\uBCA8 \uC5C6\uC74C";
@@ -60,6 +62,7 @@ namespace MvcVisionSystem
         private string labelSaveStateKey = "Waiting";
         private string labelSaveBadgeText = "\uB77C\uBCA8 \uB300\uAE30";
         private string labelSaveDetailText = "\uC774\uBBF8\uC9C0\uB97C \uC5F4\uBA74 \uC800\uC7A5 \uC0C1\uD0DC\uB97C \uD45C\uC2DC\uD569\uB2C8\uB2E4.";
+        private (string Name, float MinimumConfidence) inspectionModel;
         private WpfObjectReviewListItem selectedObject;
         private string selectedClassName = string.Empty;
         private bool isDeleteEnabled;
@@ -242,6 +245,7 @@ namespace MvcVisionSystem
 
         public WpfObjectReviewPanelViewModel()
         {
+            Objects.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasObjectListContent));
             ApplyReferenceClassCommand = new RelayCommand(ExecuteReferenceClassSelection, CanApplyReferenceClassSelection);
             ToggleRowHiddenCommand = new RelayCommand<WpfObjectReviewListItem>(row => ExecuteRowSessionState(row, WpfObjectSessionStateKind.Hidden), row => row?.SupportsSessionState == true && Objects.Contains(row));
             ToggleRowLockedCommand = new RelayCommand<WpfObjectReviewListItem>(row => ExecuteRowSessionState(row, WpfObjectSessionStateKind.Locked), row => row?.SupportsSessionState == true && Objects.Contains(row));
@@ -277,6 +281,16 @@ namespace MvcVisionSystem
         public string ActionGuideText => "삭제·클래스 변경은 편집 내용에 반영됩니다. 라벨을 저장해야 파일에 남습니다.";
 
         public BulkObservableCollection<WpfObjectReviewListItem> Objects { get; } = new BulkObservableCollection<WpfObjectReviewListItem>();
+
+        public bool HasObjectListContent => Objects.Count > 1 || (Objects.Count == 1 && !Objects[0].IsLocalizedEmptyRow);
+
+        public string InspectionModelSummary => string.IsNullOrEmpty(inspectionModel.Name)
+            ? string.Empty
+            : string.Format(
+                CultureInfo.InvariantCulture,
+                OpenVisionLanguageService.T("WpfObjectReview.QuickInput.InspectionModel"),
+                inspectionModel.Name,
+                inspectionModel.MinimumConfidence.ToString("R", CultureInfo.InvariantCulture));
 
         public ObservableCollection<WpfMaskQualityMarkerItem> MaskQualityMarkers { get; } =
             new ObservableCollection<WpfMaskQualityMarkerItem>();
@@ -2010,6 +2024,7 @@ namespace MvcVisionSystem
 
             // Large labeling sessions can have thousands of rows. Publish one Reset instead
             // of one CollectionChanged event per object so the side panel stays responsive.
+            duplicateBoxIndex.Reset(rows);
             Objects.ReplaceAll(rows);
             ApplyGroupSelectionModeToRows();
             RefreshMetadataTagCatalog();
@@ -2021,11 +2036,20 @@ namespace MvcVisionSystem
             RefreshActionState();
         }
 
+        internal void SetInspectionModelSummary(string name, float minimumConfidence)
+        {
+            if (inspectionModel == (name, minimumConfidence)) return;
+
+            inspectionModel = (name, minimumConfidence);
+            OnPropertyChanged(nameof(InspectionModelSummary));
+        }
+
         public void RefreshLocalizedPresentation()
         {
             SummaryText = ObjectReviewPresenter.BuildSummary(Objects.Count(item => item.IsEnabled));
             foreach (WpfObjectReviewListItem item in Objects) item.RefreshLocalizedPresentation();
             OnPropertyChanged(nameof(PanelModeScopeText));
+            OnPropertyChanged(nameof(InspectionModelSummary));
             OnPropertyChanged(nameof(ReviewModeText));
             OnPropertyChanged(nameof(ReviewGuidanceText));
             RefreshQualityReviewText();
@@ -2180,6 +2204,7 @@ namespace MvcVisionSystem
             bool reuseMetadataProjection = false;
             if (Objects.Count == 1 && Objects[0]?.IsEnabled != true)
             {
+                duplicateBoxIndex.Replace(Objects[0], item);
                 Objects[0] = item;
             }
             else if (objectRowIndex < Objects.Count
@@ -2192,10 +2217,12 @@ namespace MvcVisionSystem
                     replacedItem?.IsManualSegment == true
                     || item.IsManualSegment;
                 reuseMetadataProjection = CanReuseMetadataProjection(replacedItem, item);
+                duplicateBoxIndex.Replace(replacedItem, item);
                 Objects[objectRowIndex] = item;
             }
             else if (objectRowIndex <= Objects.Count)
             {
+                duplicateBoxIndex.Replace(null, item);
                 Objects.Insert(objectRowIndex, item);
             }
             else
@@ -2248,6 +2275,7 @@ namespace MvcVisionSystem
                 !string.IsNullOrWhiteSpace(Objects[objectRowIndex]?.GroupId);
             WpfObjectReviewListItem removedItem = Objects[objectRowIndex];
             bool reuseMetadataProjection = CanReuseMetadataProjectionAfterRemoval(removedItem);
+            duplicateBoxIndex.Replace(removedItem, null);
             Objects.RemoveAt(objectRowIndex);
             bool actionStateRefreshed;
             if (Objects.Count == 0)

@@ -61,7 +61,8 @@ namespace MvcVisionSystem
             string sourceKey,
             int sourceIndex,
             object payload,
-            bool isManualPolygon = false)
+            bool isManualPolygon = false,
+            bool canCheckDuplicateBox = false)
         {
             return new WpfObjectReviewListItem(
                 FormatManualSummary(displayIndex, className, roi, shapeName),
@@ -73,7 +74,8 @@ namespace MvcVisionSystem
                 className: FirstNonEmpty(className, "Defect"),
                 objectKindText: FirstNonEmpty(shapeName, "박스"),
                 displayIndex: displayIndex,
-                manualBounds: roi);
+                manualBounds: roi,
+                duplicateBoxBounds: canCheckDuplicateBox ? roi : null);
         }
 
         public static WpfObjectReviewListItem BuildConfirmedItem(
@@ -88,6 +90,11 @@ namespace MvcVisionSystem
             string confirmedDetail = string.IsNullOrWhiteSpace(detail)
                 ? "\uCD9C\uCC98: AI \uD6C4\uBCF4 \uD655\uC815 / \uC800\uC7A5 \uB77C\uBCA8\uB85C \uBC18\uC601\uB428"
                 : $"\uCD9C\uCC98: AI \uD6C4\uBCF4 \uD655\uC815 / \uC800\uC7A5 \uB77C\uBCA8\uB85C \uBC18\uC601\uB428\n{detail}";
+            bool isPolygon = CandidateReviewPresenter.GetBoundaryPointCount(candidate) >= 3;
+            bool canCheckDuplicateBox = candidate != null && !candidate.ImageLevel && !isPolygon
+                && string.IsNullOrEmpty(candidate.SegmentationType) && !string.IsNullOrWhiteSpace(candidate.ClassName)
+                && double.IsFinite(candidate.X) && double.IsFinite(candidate.Y)
+                && double.IsFinite(candidate.Width) && double.IsFinite(candidate.Height);
             return new WpfObjectReviewListItem(
                 FormatConfirmedSummary(candidate, displayIndex, bounds),
                 confirmedDetail,
@@ -95,8 +102,10 @@ namespace MvcVisionSystem
                 sourceIndex,
                 payload,
                 className: FirstNonEmpty(candidate?.ClassName, "Defect"),
-                objectKindText: CandidateReviewPresenter.GetBoundaryPointCount(candidate) >= 3 ? "폴리곤" : "박스",
-                displayIndex: displayIndex);
+                objectKindText: isPolygon ? "폴리곤" : "박스",
+                displayIndex: displayIndex,
+                duplicateBoxBounds: canCheckDuplicateBox ? candidate.ToRectangle() : null,
+                duplicateBoxIdentity: candidate);
         }
 
         public static string FormatManualSummary(int displayIndex, string className, Rectangle roi, string shapeName = "박스")

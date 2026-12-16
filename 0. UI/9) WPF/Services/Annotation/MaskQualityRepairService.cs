@@ -31,96 +31,108 @@ namespace MvcVisionSystem
                 || marker == null
                 || maskSize.Width <= 0
                 || maskSize.Height <= 0
-                || maskData.Length != checked(maskSize.Width * maskSize.Height)
-                || marker.Bounds.IsEmpty)
+                || maskData.Length != (long)maskSize.Width * maskSize.Height
+                || marker.Kind is not (MaskQualityMarkerKind.SmallComponent or MaskQualityMarkerKind.Hole))
             {
                 return false;
             }
 
-            Rectangle bounds = Rectangle.Intersect(
-                new Rectangle(Point.Empty, maskSize),
-                marker.Bounds);
-            if (bounds.IsEmpty)
+            Rectangle bounds = marker.Bounds;
+            if (bounds.X < 0 || bounds.Y < 0 || bounds.Width <= 0 || bounds.Height <= 0
+                || (long)bounds.X + bounds.Width > maskSize.Width
+                || (long)bounds.Y + bounds.Height > maskSize.Height
+                || marker.Area <= 0 || marker.Area > bounds.Width * bounds.Height)
             {
                 return false;
             }
 
             bool foreground = marker.Kind == MaskQualityMarkerKind.SmallComponent;
-            Point start = FindMatchingPoint(maskData, maskSize, bounds, foreground);
-            if (start.X < 0)
+            if (!foreground && (bounds.Left == 0 || bounds.Top == 0
+                || bounds.Right == maskSize.Width || bounds.Bottom == maskSize.Height))
             {
                 return false;
             }
 
+            var visited = new bool[bounds.Width * bounds.Height];
+            var region = new List<Point>();
+            IReadOnlyList<Point> matched = null;
+            bool Matches(Point point) => (maskData[point.Y * maskSize.Width + point.X] != 0) == foreground;
+            int VisitIndex(Point point) => (point.Y - bounds.Top) * bounds.Width + point.X - bounds.Left;
+
+            bool Collect(Point start)
+            {
+                region.Clear();
+                region.Add(start);
+                visited[VisitIndex(start)] = true;
+                int left = start.X, top = start.Y, right = start.X, bottom = start.Y;
+                bool extendsOutside = false;
+                for (int i = 0; i < region.Count; i++)
+                {
+                    Point point = region[i];
+                    left = Math.Min(left, point.X);
+                    top = Math.Min(top, point.Y);
+                    right = Math.Max(right, point.X);
+                    bottom = Math.Max(bottom, point.Y);
+
+                    foreach (Point offset in Neighbors)
+                    {
+                        Point next = new Point(point.X + offset.X, point.Y + offset.Y);
+                        if (next.X < 0 || next.X >= maskSize.Width || next.Y < 0 || next.Y >= maskSize.Height
+                            || !Matches(next))
+                        {
+                            continue;
+                        }
+
+                        if (!bounds.Contains(next))
+                        {
+                            extendsOutside = true;
+                            continue;
+                        }
+
+                        int index = VisitIndex(next);
+                        if (visited[index]) continue;
+                        visited[index] = true;
+                        region.Add(next);
+                    }
+                }
+
+                return !extendsOutside && region.Count == marker.Area
+                    && Rectangle.FromLTRB(left, top, right + 1, bottom + 1) == bounds;
+            }
+
+            if (marker.Seed is Point seed)
+            {
+                if (!bounds.Contains(seed) || !Matches(seed) || !Collect(seed))
+                {
+                    return false;
+                }
+
+                matched = region;
+            }
+            else
+            {
+                // Markers from the public constructor can only identify an unambiguous region.
+                for (int y = bounds.Top; y < bounds.Bottom; y++)
+                {
+                    for (int x = bounds.Left; x < bounds.Right; x++)
+                    {
+                        var point = new Point(x, y);
+                        if (visited[VisitIndex(point)] || !Matches(point) || !Collect(point)) continue;
+                        if (matched != null) return false;
+                        matched = region.ToArray();
+                    }
+                }
+            }
+
+            if (matched == null) return false;
             repairedMask = (byte[])maskData.Clone();
-            var queue = new Queue<Point>();
-            var visited = new bool[maskData.Length];
-            queue.Enqueue(start);
-            visited[(start.Y * maskSize.Width) + start.X] = true;
-            int minX = maskSize.Width;
-            int minY = maskSize.Height;
-            int maxX = -1;
-            int maxY = -1;
-            while (queue.Count > 0)
+            foreach (Point point in matched)
             {
-                Point point = queue.Dequeue();
-                int index = (point.Y * maskSize.Width) + point.X;
-                bool matches = (maskData[index] != 0) == foreground;
-                if (!matches)
-                {
-                    continue;
-                }
-
-                repairedMask[index] = foreground ? (byte)0 : (byte)255;
-                minX = Math.Min(minX, point.X);
-                minY = Math.Min(minY, point.Y);
-                maxX = Math.Max(maxX, point.X);
-                maxY = Math.Max(maxY, point.Y);
-                foreach (Point offset in Neighbors)
-                {
-                    int nextX = point.X + offset.X;
-                    int nextY = point.Y + offset.Y;
-                    if (nextX < bounds.Left || nextY < bounds.Top
-                        || nextX >= bounds.Right || nextY >= bounds.Bottom)
-                    {
-                        continue;
-                    }
-
-                    int nextIndex = (nextY * maskSize.Width) + nextX;
-                    if (visited[nextIndex])
-                    {
-                        continue;
-                    }
-
-                    visited[nextIndex] = true;
-                    queue.Enqueue(new Point(nextX, nextY));
-                }
+                repairedMask[point.Y * maskSize.Width + point.X] = foreground ? (byte)0 : (byte)255;
             }
 
-            if (maxX < minX || maxY < minY)
-            {
-                repairedMask = Array.Empty<byte>();
-                return false;
-            }
-
-            changedBounds = Rectangle.FromLTRB(minX, minY, maxX + 1, maxY + 1);
+            changedBounds = bounds;
             return true;
-        }
-
-        private static Point FindMatchingPoint(byte[] maskData, Size size, Rectangle bounds, bool foreground)
-        {
-            for (int y = bounds.Top; y < bounds.Bottom; y++)
-            {
-                for (int x = bounds.Left; x < bounds.Right; x++)
-                {
-                    if ((maskData[(y * size.Width) + x] != 0) == foreground)
-                    {
-                        return new Point(x, y);
-                    }
-                }
-            }
-
-            return new Point(-1, -1);
         }
     }
 }

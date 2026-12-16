@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Threading;
 using MvcVisionSystem.Yolo;
@@ -85,6 +86,40 @@ namespace MvcVisionSystem
             return (directImages.Count > 0
                     ? directImages
                     : EnumerateImageFiles(imageRoot, SearchOption.AllDirectories, cancellationToken));
+        }
+
+        internal IReadOnlyList<WpfImageQueueCatalogEntry> ReadSingleFolderCatalog(string imageRoot, CancellationToken cancellationToken)
+        {
+            if (!OperatingSystem.IsWindows() || !Directory.Exists(imageRoot))
+                return CreateCatalogEntries(EnumerateImageFiles(imageRoot, cancellationToken), cancellationToken);
+
+            var directory = new DirectoryInfo(imageRoot);
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                return CreateCatalogEntries(EnumerateImageFiles(imageRoot, cancellationToken), cancellationToken);
+
+            string folderName = directory.Name;
+            // Windows directory entries already include the length and modification time used in the queue.
+            var files = new FileSystemEnumerable<WpfImageQueueCatalogEntry>(imageRoot, (ref FileSystemEntry entry) =>
+            {
+                string imagePath = entry.ToSpecifiedFullPath();
+                return (entry.Attributes & FileAttributes.ReparsePoint) != 0
+                    ? WpfImageQueueCatalogEntry.Create(imagePath)
+                    : WpfImageQueueCatalogEntry.CreateFromDirectoryEntry(
+                        imagePath, entry.FileName.ToString(), folderName, entry.Length, entry.LastWriteTimeUtc.LocalDateTime);
+            }, new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });
+            files.ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return !entry.IsDirectory && HasImageExtension(entry.FileName);
+            };
+
+            var entries = new List<WpfImageQueueCatalogEntry>(files);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entries.Count == 0)
+                return CreateCatalogEntries(EnumerateImageFiles(imageRoot, SearchOption.AllDirectories, cancellationToken), cancellationToken);
+
+            entries.Sort((first, second) => StringComparer.OrdinalIgnoreCase.Compare(first.ImagePath, second.ImagePath));
+            return entries;
         }
 
         public List<string> InterleaveTopLevelFolderImages(
@@ -399,8 +434,19 @@ namespace MvcVisionSystem
 
         public bool HasSupportedExtension(string imagePath)
         {
-            return !string.IsNullOrWhiteSpace(imagePath)
-                && ImageExtensions.Contains(Path.GetExtension(imagePath), StringComparer.OrdinalIgnoreCase);
+            return !string.IsNullOrWhiteSpace(imagePath) && HasImageExtension(imagePath.AsSpan());
+        }
+
+        private static bool HasImageExtension(ReadOnlySpan<char> path)
+        {
+            ReadOnlySpan<char> extension = Path.GetExtension(path);
+            foreach (string supported in ImageExtensions)
+            {
+                if (extension.Equals(supported.AsSpan(), StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
         }
     }
 

@@ -326,6 +326,11 @@ namespace MvcVisionSystem
 
             WpfCandidateConfirmationPlan plan = attempt.Plan;
             bool resolvesSmartMaskCandidate = plan.ConfirmableCandidates.Any(smartMaskPromptSession.IsSelectedCandidate);
+            if (resolvesSmartMaskCandidate && context.TryHandleSmartMaskConfirmation?.Invoke(plan.ConfirmableCandidates.Count) == true)
+            {
+                return;
+            }
+
             YoloWorkerSmokeCandidate selectedBeforeConfirm = GetSelectedCandidate();
             YoloWorkerSmokeCandidate nextCandidate = FindNextVisibleCandidateAfter(selectedBeforeConfirm, plan.ConfirmableCandidates);
             RegisterAnnotationHistoryBeforeChange($"Confirm {scope}");
@@ -567,6 +572,7 @@ namespace MvcVisionSystem
         internal Func<IReadOnlyList<YoloWorkerSmokeCandidate>> GetVisibleCandidateList { get; init; }
         internal Func<YoloWorkerSmokeCandidate, bool> IsCandidateConfirmable { get; init; }
         internal Func<YoloWorkerSmokeCandidate, bool> IsCandidateHighOverlap { get; init; }
+        internal Func<int, bool> TryHandleSmartMaskConfirmation { get; init; }
         internal Action<string> AppendLog { get; init; }
         internal Action<string> AddCandidateReviewHistory { get; init; }
         internal Action<string> SetPythonStatus { get; init; }

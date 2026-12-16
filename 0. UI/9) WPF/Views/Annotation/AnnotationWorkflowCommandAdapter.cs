@@ -2,6 +2,7 @@ using OpenVisionLab.ImageCanvas.CanvasShapes;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 
 namespace MvcVisionSystem
 {
@@ -135,10 +136,7 @@ namespace MvcVisionSystem
 
                 AnnotationSaveOutcome save = SaveAnnotations();
                 if (!save.Succeeded || IsCloseApproved()) return;
-                if (!(context.TryOpenNextIncompleteQueueImageWithoutPath?.Invoke() ?? false))
-                {
-                    context.FinishQueueCompletionAndGuideDatasetCheck?.Invoke();
-                }
+                NavigateAfterSave();
             }
             finally
             {
@@ -211,9 +209,28 @@ namespace MvcVisionSystem
             context.RefreshYoloTrainingStepCompletion?.Invoke();
             context.AppendLog?.Invoke(
                 $"객체 없음으로 완료: {context.BuildLabelPathSummary?.Invoke()}");
-            if (!(context.TryOpenNextIncompleteQueueImageWithoutPath?.Invoke() ?? false))
+            NavigateAfterSave();
+        }
+
+        private void NavigateAfterSave()
+        {
+            ImageQueueNavigationResult result = context.OpenNextIncompleteQueueImage?.Invoke() ?? default;
+            if (IsCloseApproved()) return;
+
+            switch (result.Status)
             {
-                context.FinishQueueCompletionAndGuideDatasetCheck?.Invoke();
+                case ImageQueueNavigationStatus.NoIncompleteImages:
+                    context.FinishQueueCompletionAndGuideDatasetCheck?.Invoke();
+                    break;
+                case ImageQueueNavigationStatus.IncompleteImagesOutsideFilter:
+                    context.SetLocalizedSaveAndNextGuidance?.Invoke("WpfCanvas.SaveNext.OutsideFilter", string.Empty);
+                    break;
+                case ImageQueueNavigationStatus.LoadFailed:
+                    context.SetLocalizedSaveAndNextGuidance?.Invoke("WpfCanvas.SaveNext.LoadFailed", Path.GetFileName(result.ImagePath));
+                    break;
+                case ImageQueueNavigationStatus.QueueUnavailable:
+                    context.SetLocalizedSaveAndNextGuidance?.Invoke("WpfCanvas.SaveNext.QueueUnavailable", string.Empty);
+                    break;
             }
         }
 
@@ -261,6 +278,7 @@ namespace MvcVisionSystem
         internal Func<bool> IsLabelingStageActive { get; init; }
         internal Action CompletePendingAnnotationEdits { get; init; }
         internal Action<string> SetSaveAndNextGuidance { get; init; }
+        internal Action<string, string> SetLocalizedSaveAndNextGuidance { get; init; }
         internal Func<bool> IsNoObjectSelected { get; init; }
         internal Action<string> MarkAnnotationsDirty { get; init; }
         internal Func<int> PendingCandidateCountProvider { get; init; }
@@ -269,7 +287,7 @@ namespace MvcVisionSystem
         internal Func<bool> SaveCurrentEmptyAnnotations { get; init; }
         internal Action MarkActiveImageNoCandidate { get; init; }
         internal Action RefreshYoloTrainingStepCompletion { get; init; }
-        internal Func<bool> TryOpenNextIncompleteQueueImageWithoutPath { get; init; }
+        internal Func<ImageQueueNavigationResult> OpenNextIncompleteQueueImage { get; init; }
         internal Action FinishQueueCompletionAndGuideDatasetCheck { get; init; }
         internal Func<string> BuildLabelPathSummary { get; init; }
         internal Action<string> AppendLog { get; init; }

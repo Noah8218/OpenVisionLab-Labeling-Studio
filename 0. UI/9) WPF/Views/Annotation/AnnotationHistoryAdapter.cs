@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace MvcVisionSystem
 {
@@ -18,6 +19,9 @@ namespace MvcVisionSystem
     {
         private readonly AnnotationHistoryAdapterContext context;
         private readonly AnnotationHistoryWorkflowService workflowService;
+        private readonly ConditionalWeakTable<WpfAnnotationHistorySnapshot, object> previousBoxSnapshots = new();
+        private object previousBoxUndoScope;
+        private long previousBoxDirtyRevision;
         private bool suppressAnnotationHistory;
         private string activeRoiEditHistoryOverlayId = string.Empty;
 
@@ -66,6 +70,32 @@ namespace MvcVisionSystem
         internal void RegisterAnnotationHistoryBeforeChange(string actionName, bool markDirty = true)
             => PushAnnotationHistorySnapshot(CaptureAnnotationHistory(actionName), markDirty);
 
+        internal bool RegisterPreviousBoxHistoryBeforeChange(string actionName)
+        {
+            if (suppressAnnotationHistory)
+                return false;
+
+            WpfAnnotationHistorySnapshot snapshot = CaptureAnnotationHistory(actionName);
+            if (context.DirtyState?.IsDirty == false && context.IsUnlabeledBaseline?.Invoke() == true && IsEmptyAnnotation())
+            {
+                previousBoxUndoScope = context.GetPreviousBoxUndoScope?.Invoke();
+                previousBoxDirtyRevision = context.DirtyState.Revision;
+            }
+
+            if (!IsPreviousBoxSequenceCurrent())
+            {
+                PushAnnotationHistorySnapshot(snapshot);
+                return false;
+            }
+
+            workflowService.Push(snapshot);
+            previousBoxSnapshots.Add(snapshot, previousBoxUndoScope);
+            context.MarkAnnotationsDirty(actionName);
+            previousBoxDirtyRevision = context.DirtyState.Revision;
+            RefreshAnnotationHistoryToolState();
+            return true;
+        }
+
         internal void RegisterRoiEditHistoryBeforeChange(string overlayId, string actionName)
         {
             string normalizedOverlayId = overlayId ?? string.Empty;
@@ -85,6 +115,7 @@ namespace MvcVisionSystem
                 return;
             }
 
+            previousBoxUndoScope = null;
             if (workflowService.Push(snapshot) && markDirty)
             {
                 context.MarkAnnotationsDirty(snapshot.ActionName);
@@ -95,6 +126,7 @@ namespace MvcVisionSystem
 
         internal void ClearAnnotationHistory()
         {
+            previousBoxUndoScope = null;
             workflowService.Clear();
             activeRoiEditHistoryOverlayId = string.Empty;
             RefreshAnnotationHistoryToolState();
@@ -125,11 +157,11 @@ namespace MvcVisionSystem
                 return false;
             }
 
-            RestoreAnnotationHistorySnapshot(transition.Target);
+            bool restoredUnlabeled = RestoreHistoryTransition(transition.Target);
             string displayActionName = transition.DisplayActionName;
             context.SetYoloCommandStatus?.Invoke($"되돌리기: {displayActionName}", false);
             context.AppendLog?.Invoke($"되돌리기: {displayActionName}");
-            context.MarkAnnotationsDirty($"되돌리기 {displayActionName}");
+            if (!restoredUnlabeled) MarkHistoryTransitionDirty($"되돌리기 {displayActionName}");
             RefreshAnnotationHistoryToolState();
             return true;
         }
@@ -152,11 +184,11 @@ namespace MvcVisionSystem
                 return false;
             }
 
-            RestoreAnnotationHistorySnapshot(transition.Target);
+            RestoreHistoryTransition(transition.Target);
             string displayActionName = transition.DisplayActionName;
             context.SetYoloCommandStatus?.Invoke(string.Format(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.AnnotationHistoryAdapter.RedoStatus"), displayActionName), false);
             context.AppendLog?.Invoke(string.Format(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.AnnotationHistoryAdapter.RedoStatus"), displayActionName));
-            context.MarkAnnotationsDirty(string.Format(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.AnnotationHistoryAdapter.RedoReason"), displayActionName));
+            MarkHistoryTransitionDirty(string.Format(OpenVisionLab.OpenVisionLanguageService.T("WpfLabeling.AnnotationHistoryAdapter.RedoReason"), displayActionName));
             RefreshAnnotationHistoryToolState();
             return true;
         }
@@ -165,14 +197,69 @@ namespace MvcVisionSystem
             string actionName,
             WpfAnnotationHistorySnapshot target)
         {
-            return AnnotationHistoryService.CaptureMaskDeltaInverse(
+            WpfAnnotationHistorySnapshot opposite = AnnotationHistoryService.CaptureMaskDeltaInverse(
                     actionName,
                     target,
                     context.ManualSegments.ToList())
                 ?? CaptureAnnotationHistory(actionName);
+
+            // Only the recorded transfer and its actual Undo/Redo counterparts can return to the unlabeled baseline.
+            if (previousBoxSnapshots.TryGetValue(target, out object sequence)
+                && ReferenceEquals(sequence, previousBoxUndoScope) && IsPreviousBoxSequenceCurrent())
+                previousBoxSnapshots.Add(opposite, sequence);
+            else
+                previousBoxUndoScope = null;
+
+            return opposite;
+        }
+
+        private bool RestoreHistoryTransition(WpfAnnotationHistorySnapshot target)
+        {
+            bool trackedTransfer = previousBoxUndoScope != null;
+            RestoreAnnotationHistorySnapshot(target, refreshQueueStatus: !trackedTransfer);
+            if (!trackedTransfer)
+                return false;
+
+            if (!IsPreviousBoxSequenceCurrent())
+            {
+                previousBoxUndoScope = null;
+                context.RefreshActiveImageQueueStatus?.Invoke(context.PendingCandidates.Count > 0);
+                return false;
+            }
+
+            if (!IsEmptyAnnotation())
+                return false;
+
+            context.RestoreUnlabeledBaseline();
+            previousBoxDirtyRevision = context.DirtyState.Revision;
+            return true;
+        }
+
+        private bool IsPreviousBoxSequenceCurrent()
+            => previousBoxUndoScope != null && context.RestoreUnlabeledBaseline != null
+                && context.DirtyState?.Revision == previousBoxDirtyRevision
+                && Equals(previousBoxUndoScope, context.GetPreviousBoxUndoScope?.Invoke());
+
+        private bool IsEmptyAnnotation()
+            => context.ManualRois.Count == 0 && context.ManualRoiClassNames.Count == 0
+                && context.ManualRoiShapeKinds.Count == 0 && context.ManualRoiOverlayIds.Count == 0
+                && context.ManualSegments.Count == 0 && context.PendingCandidates.Count == 0
+                && context.ConfirmedCandidates.Count == 0 && context.NoObjectSelectionProvider?.Invoke() == false;
+
+        private void MarkHistoryTransitionDirty(string reason)
+        {
+            context.MarkAnnotationsDirty(reason);
+            if (previousBoxUndoScope != null)
+                previousBoxDirtyRevision = context.DirtyState.Revision;
         }
 
         internal void RestoreAnnotationHistorySnapshot(WpfAnnotationHistorySnapshot snapshot)
+        {
+            previousBoxUndoScope = null;
+            RestoreAnnotationHistorySnapshot(snapshot, refreshQueueStatus: true);
+        }
+
+        private void RestoreAnnotationHistorySnapshot(WpfAnnotationHistorySnapshot snapshot, bool refreshQueueStatus)
         {
             context.CancelPendingIntelligentScissors?.Invoke();
             suppressAnnotationHistory = true;
@@ -199,7 +286,8 @@ namespace MvcVisionSystem
                 context.RedrawReviewRois?.Invoke();
                 context.PopulateClassList?.Invoke();
                 context.UpdateDetectionResultOverlay?.Invoke();
-                context.RefreshActiveImageQueueStatus?.Invoke(context.PendingCandidates.Count > 0);
+                if (refreshQueueStatus)
+                    context.RefreshActiveImageQueueStatus?.Invoke(context.PendingCandidates.Count > 0);
                 context.RefreshSmartMaskCommandState?.Invoke();
                 if (snapshot.NoObjectSelected.HasValue) context.RestoreNoObjectSelection?.Invoke(snapshot.NoObjectSelected.Value);
                 context.SetPythonStatus?.Invoke($"추론: 대기 {context.PendingCandidates.Count} / 확정 {context.ConfirmedCandidates.Count}");
@@ -244,6 +332,10 @@ namespace MvcVisionSystem
         internal Action<string, bool> SetYoloCommandStatus { get; init; }
         internal Action<string> AppendLog { get; init; }
         internal Action<string> MarkAnnotationsDirty { get; init; }
+        internal AnnotationDirtyState DirtyState { get; init; }
+        internal Func<bool> IsUnlabeledBaseline { get; init; }
+        internal Func<object> GetPreviousBoxUndoScope { get; init; }
+        internal Action RestoreUnlabeledBaseline { get; init; }
         internal Action<AnnotationHistoryToolState> ApplyToolState { get; init; }
         internal Action<IReadOnlyList<string>> ApplyRecentHistory { get; init; }
     }

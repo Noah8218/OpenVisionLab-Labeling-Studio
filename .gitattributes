@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Keep the viewer payload identical to viewer-files.json on every checkout.
+dll/ThreeDViewer/** -text whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab

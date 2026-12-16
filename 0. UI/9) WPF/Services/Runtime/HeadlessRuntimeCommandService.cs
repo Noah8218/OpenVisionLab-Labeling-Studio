@@ -70,7 +70,7 @@ namespace MvcVisionSystem
             try
             {
                 var service = new RuntimeDiagnosticsService();
-                RuntimeSelfTestResult result = service.RunReadOnlySelfTest();
+                RuntimeSelfTestResult result = service.RunHeadlessReadOnlySelfTest();
                 exitCode = result.FailedCount > 0
                     ? FailedChecksExitCode
                     : SuccessExitCode;

@@ -9,6 +9,7 @@ namespace MvcVisionSystem
     public class ImageQueueSummary
     {
         public int TotalCount { get; internal set; }
+        internal int LabeledCount { get; set; }
         public int CompletedCount { get; internal set; }
         public int WorklistCount { get; internal set; }
         public int SaveRequiredCount { get; internal set; }
@@ -37,6 +38,7 @@ namespace MvcVisionSystem
             return new WpfImageQueueSummary
             {
                 TotalCount = source.TotalCount,
+                LabeledCount = source.LabeledCount,
                 CompletedCount = source.CompletedCount,
                 WorklistCount = source.WorklistCount,
                 SaveRequiredCount = source.SaveRequiredCount,
@@ -63,9 +65,9 @@ namespace MvcVisionSystem
                 return false;
             }
 
-            string normalizedSearch = searchText?.Trim() ?? string.Empty;
-            if (!string.IsNullOrWhiteSpace(normalizedSearch)
-                && item.FileName.IndexOf(normalizedSearch, StringComparison.OrdinalIgnoreCase) < 0)
+            ReadOnlySpan<char> normalizedSearch = searchText.AsSpan().Trim();
+            if (!normalizedSearch.IsEmpty
+                && item.FileName.AsSpan().IndexOf(normalizedSearch, StringComparison.OrdinalIgnoreCase) < 0)
             {
                 return false;
             }
@@ -110,6 +112,7 @@ namespace MvcVisionSystem
                 }
 
                 summary.TotalCount++;
+                if (item.IsLabeled) summary.LabeledCount++;
                 if (IsCompletedQueueItem(item))
                 {
                     summary.CompletedCount++;

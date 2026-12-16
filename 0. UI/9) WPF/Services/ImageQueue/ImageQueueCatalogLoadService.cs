@@ -34,18 +34,27 @@ namespace MvcVisionSystem
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            List<string> imagePaths = isAnomalyPurpose
-                ? imageRoots.SelectMany(root => selectionService.InterleaveTopLevelFolderImages(root,
-                    selectionService.EnumerateImageFiles(root, cancellationToken), cancellationToken)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
-                : imageRoots.Count == 1 ? selectionService.EnumerateImageFiles(imageRoots[0], cancellationToken)
-                    : selectionService.EnumerateImageFiles(imageRoots, cancellationToken);
+            IReadOnlyList<WpfImageQueueCatalogEntry> catalogEntries;
+            IReadOnlyList<string> imagePaths;
+            if (!isAnomalyPurpose && imageRoots.Count == 1
+                && data?.ProjectSettings?.DatasetPurpose is LabelingDatasetPurpose.ObjectDetection or LabelingDatasetPurpose.Segmentation)
+            {
+                catalogEntries = selectionService.ReadSingleFolderCatalog(imageRoots[0], cancellationToken);
+                imagePaths = catalogEntries.Select(entry => entry.ImagePath).ToArray();
+            }
+            else
+            {
+                imagePaths = isAnomalyPurpose
+                    ? imageRoots.SelectMany(root => selectionService.InterleaveTopLevelFolderImages(root,
+                        selectionService.EnumerateImageFiles(root, cancellationToken), cancellationToken)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                    : imageRoots.Count == 1 ? selectionService.EnumerateImageFiles(imageRoots[0], cancellationToken)
+                        : selectionService.EnumerateImageFiles(imageRoots, cancellationToken);
 
-            if (imageRoots.Count > 1 && imagePaths.GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() > 1))
-                throw new InvalidDataException(OpenVisionLab.OpenVisionLanguageService.T("WpfDatasetWorkspace.AddFolder.StoredNameConflict"));
+                if (imageRoots.Count > 1 && imagePaths.GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() > 1))
+                    throw new InvalidDataException(OpenVisionLab.OpenVisionLanguageService.T("WpfDatasetWorkspace.AddFolder.StoredNameConflict"));
 
-            IReadOnlyList<WpfImageQueueCatalogEntry> catalogEntries = selectionService.CreateCatalogEntries(
-                imagePaths,
-                cancellationToken);
+                catalogEntries = selectionService.CreateCatalogEntries(imagePaths, cancellationToken);
+            }
 
             var reviewWorkflow = new ImageQualityReviewWorkflowService();
             reviewWorkflow.LoadReviewStatus(data, imagePaths);

@@ -1,7 +1,9 @@
+using MvcVisionSystem.Yolo;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 
 namespace MvcVisionSystem._1._Core
 {
@@ -95,7 +97,16 @@ namespace MvcVisionSystem._1._Core
                 action);
         }
 
+        public static PythonModelValidationResult ValidateInference(LabelingProjectData data)
+        {
+            ArgumentNullException.ThrowIfNull(data);
+            return Validate(data.ProjectSettings.PythonModel, requireWeights: true, data);
+        }
+
         public static PythonModelValidationResult Validate(PythonModelSettings settings, bool requireWeights)
+            => Validate(settings, requireWeights, null);
+
+        private static PythonModelValidationResult Validate(PythonModelSettings settings, bool requireWeights, LabelingProjectData data)
         {
             var errors = new List<string>();
             var warnings = new List<string>();
@@ -106,6 +117,15 @@ namespace MvcVisionSystem._1._Core
 
             settings ??= new PythonModelSettings();
             PythonModelRuntimePathResolver.ApplyDefaults(settings);
+
+            if (!PythonModelSettings.GetSupportedModelEngines().Contains(settings.ModelEngine))
+            {
+                errors.Add($"Unsupported model engine: {settings.ModelEngine}");
+            }
+            else if (data != null && ModelAdapterCatalogService.FindTask(settings.ModelEngine, data.ProjectSettings.DatasetPurpose)?.CanInfer != true)
+            {
+                errors.Add($"Unsupported inference task: {settings.ModelEngine} / {data.ProjectSettings.DatasetPurpose}");
+            }
 
             ValidateDirectory(settings.ProjectRootPath, "YOLO 프로젝트 폴더", errors);
             ValidateFile(settings.ClientScriptPath, "YOLO TCP 클라이언트 스크립트", errors);
@@ -127,6 +147,14 @@ namespace MvcVisionSystem._1._Core
                 {
                     warnings.Add(message);
                 }
+            }
+            else if (requireWeights && settings.ModelEngine == PythonModelSettings.EngineOnnx)
+            {
+                ValidateEdgeSpec(settings, data, errors);
+            }
+            else if (requireWeights && string.Equals(Path.GetExtension(settings.WeightsPath?.Trim()), ".onnx", StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add("ONNX inspection weights require the ONNX adapter.");
             }
 
             if (!string.IsNullOrWhiteSpace(settings.ImageRootPath) && !Directory.Exists(settings.ImageRootPath))
@@ -158,6 +186,83 @@ namespace MvcVisionSystem._1._Core
             }
 
             return new PythonModelValidationResult(errors, warnings);
+        }
+
+        // Runtime/Edge/ovl_edge/spec.py and cli/export_onnx.py define this single-output detection contract.
+        private static void ValidateEdgeSpec(PythonModelSettings settings, LabelingProjectData data, List<string> errors)
+        {
+            const string specName = "model_spec.json";
+            string weights = settings.WeightsPath.Trim();
+            try
+            {
+                string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(weights)), specName);
+                using FileStream stream = File.OpenRead(path);
+                if (stream.Length > 4 * 1024 * 1024)
+                {
+                    errors.Add("model_spec.json: metadata exceeds 4 MiB.");
+                    return;
+                }
+
+                using JsonDocument document = JsonDocument.Parse(stream);
+                JsonElement spec = document.RootElement;
+                ModelAdapterTaskSpec detection = ModelAdapterCatalogService.FindTask(settings.ModelEngine, LabelingDatasetPurpose.ObjectDetection);
+                var keys = new HashSet<string>(StringComparer.Ordinal);
+                if (spec.EnumerateObject().Any(property => !keys.Add(property.Name) || property.Name is not
+                    ("schema" or "family" or "source_weights" or "source_sha256" or "onnx_file" or "onnx_sha256" or "opset"
+                    or "input_name" or "input_shape" or "input_dtype" or "output_name" or "output_shape" or "class_names"
+                    or "color_order" or "normalize" or "letterbox" or "nms" or "exporter"))
+                    || spec.GetProperty("schema").GetInt32() != 1
+                    || spec.GetProperty("family").GetString() != detection.WeightsFormat
+                    || spec.GetProperty("opset").GetInt32() <= 0)
+                {
+                    errors.Add("model_spec.json: unsupported or ambiguous ONNX specification.");
+                    return;
+                }
+
+                string[] classes = spec.GetProperty("class_names").Deserialize<string[]>();
+                if (classes is not { Length: > 0 } || classes.Any(string.IsNullOrWhiteSpace)
+                    || classes.Distinct(StringComparer.OrdinalIgnoreCase).Count() != classes.Length
+                    || data != null && RecipeDatasetVersionService.ComputeClassContractSha256(classes)
+                        != RecipeDatasetVersionService.ComputeClassContractSha256(data.ClassNamedList?.Select(item => item?.Text?.Trim()).ToArray()))
+                {
+                    errors.Add("model_spec.json: class_names must match the Recipe class order.");
+                    return;
+                }
+
+                int[] input = spec.GetProperty("input_shape").Deserialize<int[]>();
+                if (input is not [1, 3, _, _] || input[2] != settings.InferenceImageSize || input[3] != settings.InferenceImageSize
+                    || string.IsNullOrWhiteSpace(spec.GetProperty("input_name").GetString())
+                    || spec.GetProperty("input_dtype").GetString() != "float32"
+                    || spec.GetProperty("color_order").GetString() != "RGB"
+                    || spec.GetProperty("normalize").GetString() != "divide_255")
+                {
+                    errors.Add($"model_spec.json: expected {detection.Input} at image size {settings.InferenceImageSize}.");
+                }
+
+                int[] output = spec.GetProperty("output_shape").Deserialize<int[]>();
+                if (output is not [1, _, > 0] || output[1] != 4 + classes.Length
+                    || string.IsNullOrWhiteSpace(spec.GetProperty("output_name").GetString())
+                    || spec.GetProperty("nms").GetProperty("location").GetString() != "host-postprocess")
+                {
+                    errors.Add($"model_spec.json: expected raw {detection.Output} before host NMS.");
+                }
+
+                if (!string.Equals(Path.GetExtension(weights), ".onnx", StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(spec.GetProperty("onnx_file").GetString(), Path.GetFileName(weights), StringComparison.OrdinalIgnoreCase)
+                    || !ModelArtifactStoreService.Verify(weights, spec.GetProperty("onnx_sha256").GetString()))
+                {
+                    errors.Add("model_spec.json: ONNX file name or SHA-256 mismatch.");
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                // Legacy settings without an Edge package still use the existing runtime readiness gate.
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+                or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)
+            {
+                errors.Add($"model_spec.json: {ex.Message}");
+            }
         }
 
         public static string ResolvePythonExecutable(PythonModelSettings settings)

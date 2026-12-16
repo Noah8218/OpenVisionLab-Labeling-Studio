@@ -174,6 +174,7 @@ class ReleaseManager:
 class _Stats:
     candidate: str
     active: str
+    revision: int
     compared: int = 0
     agree: int = 0
     ng_to_pass: int = 0
@@ -181,6 +182,7 @@ class _Stats:
     other: int = 0
     dropped: int = 0
     errors: int = 0
+    last_report: float | None = None
 
     def __post_init__(self):
         self.ms: list[float] = []
@@ -193,48 +195,68 @@ class ShadowRunner:
         self.report_every = report_every
         self.report_interval_s = report_interval_s
         self.stats: dict[str, _Stats] = {}
-        self._last_report = 0.0
+        self._current_stats: _Stats | None = None
+        self._stats_lock = threading.Lock()
+        self._report_lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, name="shadow", daemon=True)
 
     def start(self) -> "ShadowRunner":
         self._thread.start()
         return self
 
-    def _stats(self, candidate: str, active: str) -> _Stats:
-        if candidate not in self.stats:
-            self.stats[candidate] = _Stats(candidate, active)
-        return self.stats[candidate]
+    def _stats(self, candidate: str, active: str, revision: int) -> _Stats | None:
+        with self._stats_lock:
+            current = self._current_stats
+            if current is None or revision > current.revision:
+                current = self.stats[candidate] = self._current_stats = _Stats(candidate, active, revision)
+            if (current.candidate, current.active, current.revision) != (candidate, active, revision):
+                return None
+            return current
 
-    def submit(self, candidate: Slot, active_id: str, image: np.ndarray, active_code: int, session: int, seq: int, frame_sha: str) -> bool:
+    def submit(self, candidate: Slot, active_id: str, image: np.ndarray, active_code: int, session: int, seq: int,
+               frame_sha: str, revision: int) -> bool:
+        stats = self._stats(candidate.release.id, active_id, revision)
+        if stats is None:
+            return False
         try:
-            self.jobs.put_nowait((candidate, active_id, image, active_code, session, seq, frame_sha))
+            self.jobs.put_nowait((candidate, active_id, image, active_code, session, seq, frame_sha, revision))
             return True
         except queue.Full:
-            self._stats(candidate.release.id, active_id).dropped += 1
+            stats.dropped += 1
             SHADOW_DROPPED.labels(candidate.release.id).inc()
             return False
 
     @staticmethod
     def classify(active_code: int, candidate_code: int) -> str:
+        valid_codes = (ResultCode.PASS, ResultCode.NG)
+        if active_code not in valid_codes or candidate_code not in valid_codes:
+            return "other"
         if active_code == candidate_code:
             return "agree"
-        if active_code == ResultCode.NG and candidate_code == ResultCode.PASS:
+        if active_code == ResultCode.NG:
             return "ng_to_pass"
-        if active_code == ResultCode.PASS and candidate_code == ResultCode.NG:
-            return "pass_to_ng"
-        return "other"
+        return "pass_to_ng"
 
     def run_job(self, job) -> str:
-        candidate, active_id, image, active_code, session, seq, frame_sha = job
+        candidate, active_id, image, active_code, session, seq, frame_sha, revision = job
         rel_id = candidate.release.id
-        stats = self._stats(rel_id, active_id)
+        stats = self._stats(rel_id, active_id, revision)
+        if stats is None:
+            return "stale"
         t0 = time.perf_counter()
         try:
             verdict = candidate.chain.judge(image)
         except Exception as exc:
+            if stats is not self._current_stats:
+                return "stale"
             stats.errors += 1
+            if stats.errors == 1:
+                self._write_report(stats)
+                stats.last_report = time.monotonic()
             LOG.warning("shadow %s failed on %s/%s: %s", rel_id, session, seq, exc)
             return "error"
+        if stats is not self._current_stats:
+            return "stale"
         ms = (time.perf_counter() - t0) * 1e3
         stats.ms.append(ms)
         SHADOW_SECONDS.labels(rel_id).observe(ms / 1e3)
@@ -244,27 +266,37 @@ class ShadowRunner:
         SHADOW_COMPARED.labels(rel_id, outcome).inc()
         if outcome != "agree":
             line = {"session": session, "seq": seq, "frame_sha_prefix": frame_sha, "active": active_id, "active_code": int(active_code),
-                    "candidate": rel_id, "candidate_code": int(verdict.decision.code), "candidate_tier": verdict.tier,
+                    "candidate": rel_id, "revision": revision, "candidate_code": int(verdict.decision.code), "candidate_tier": verdict.tier,
                     "candidate_top_class": verdict.decision.top_class, "candidate_top_score": round(verdict.decision.top_score, 4), "outcome": outcome}
             path = self.root / "reports" / f"disagreements-{rel_id}.jsonl"
             path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(line) + "\n")
         now = time.monotonic()
-        if stats.compared % self.report_every == 0 or now - self._last_report >= self.report_interval_s:
-            self.write_report(rel_id)
-            self._last_report = now
+        if (outcome == "ng_to_pass" or (outcome == "other" and stats.other == 1)
+                or stats.last_report is None or stats.compared % self.report_every == 0
+                or now - stats.last_report >= self.report_interval_s):
+            self._write_report(stats)
+            stats.last_report = now
         return outcome
 
     def report(self, rel_id: str) -> dict:
-        s = self.stats[rel_id]
-        return {"candidate": s.candidate, "active": s.active, "compared": s.compared, "agree": s.agree, "ng_to_pass": s.ng_to_pass,
+        return self._report(self.stats[rel_id])
+
+    @staticmethod
+    def _report(s: _Stats) -> dict:
+        return {"candidate": s.candidate, "active": s.active, "revision": s.revision, "compared": s.compared, "agree": s.agree, "ng_to_pass": s.ng_to_pass,
                 "pass_to_ng": s.pass_to_ng, "other": s.other, "dropped": s.dropped, "errors": s.errors,
                 "candidate_ms": {"p50": percentile(s.ms, 0.5), "p99": percentile(s.ms, 0.99)} if s.ms else {},
                 "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 
     def write_report(self, rel_id: str) -> None:
-        write_json_atomic(shadow_report_path(self.root, rel_id), self.report(rel_id))
+        self._write_report(self.stats[rel_id])
+
+    def _write_report(self, stats: _Stats) -> None:
+        with self._report_lock:
+            if stats is self._current_stats:
+                write_json_atomic(shadow_report_path(self.root, stats.candidate), self._report(stats))
 
     def _run(self) -> None:
         while True:

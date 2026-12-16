@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using OpenVisionLab;
 
 namespace MvcVisionSystem
@@ -18,6 +19,15 @@ namespace MvcVisionSystem
     {
         private readonly AnnotationProductivityAdapterContext context;
         private bool isPreviousLabelImportRunning;
+        private PreviousBoxSearch previousBoxSearch;
+
+        private sealed record PreviousBoxSearch(LabelingProjectData Data, string RecipeName, PreviousBoxTransferService.Request Request)
+        {
+            internal PreviousBoxTransferService.Result Result { get; set; }
+        }
+
+        internal YoloWorkerSmokeCandidate PreviousBoxPreview
+            => IsPreviousBoxTargetCurrent(previousBoxSearch) ? previousBoxSearch.Result?.Candidate : null;
         private LabelingProjectData clipboardData;
         private Size clipboardImageSize;
         private Rectangle? clipboardRectangle;
@@ -121,6 +131,166 @@ namespace MvcVisionSystem
             finally { isPasteRunning = false; }
         }
 
+        internal async Task FindPreviousBoxAsync()
+        {
+            if (previousBoxSearch != null) return;
+            if (IsPreviousBoxBlocked())
+            {
+                ReportPreviousBoxStatus("Blocked");
+                return;
+            }
+
+            LabelingProjectData data = context.DataProvider?.Invoke();
+            string recipe = context.RecipeNameProvider?.Invoke();
+            Size size = context.ActiveImageSizeProvider?.Invoke() ?? Size.Empty;
+            string previousPath = context.PreviousImagePathProvider?.Invoke();
+            string activePath = context.ActiveImagePathProvider?.Invoke();
+            if (data == null || string.IsNullOrWhiteSpace(recipe) || size.Width <= 0 || size.Height <= 0
+                || string.IsNullOrWhiteSpace(previousPath) || string.IsNullOrWhiteSpace(activePath) || SamePath(previousPath, activePath))
+            {
+                ReportPreviousBoxStatus("NeedSingleBox");
+                return;
+            }
+
+            PreviousBoxTransferService.Request request;
+            try
+            {
+                request = new PreviousBoxTransferService.Request(previousPath, activePath, size,
+                    YoloAnnotationService.GetCandidateLabelPaths(previousPath, data).ToArray(),
+                    YoloAnnotationService.GetCandidateLabelPaths(activePath, data).ToArray(), GetPreviousBoxClassNames(data));
+            }
+            catch (Exception error) when (PreviousBoxTransferService.IsInputError(error))
+            {
+                ReportPreviousBoxStatus("Unavailable");
+                return;
+            }
+
+            var search = new PreviousBoxSearch(data, recipe, request);
+            previousBoxSearch = search;
+            context.SetPreviousBoxState?.Invoke(true, false);
+            ReportPreviousBoxStatus("Searching");
+            PreviousBoxTransferService.Result result = await Task.Run(() => PreviousBoxTransferService.Search(request));
+            if (!ReferenceEquals(previousBoxSearch, search))
+                return;
+
+            if (!IsPreviousBoxTargetCurrent(search))
+            {
+                ClearPreviousBox();
+                return;
+            }
+
+            if (result.Candidate == null || !result.InputsAreCurrent())
+            {
+                ClearPreviousBox();
+                ReportPreviousBoxStatus(result.Candidate == null ? result.Status : "Unavailable");
+                return;
+            }
+
+            search.Result = result;
+            context.SetPreviousBoxState?.Invoke(false, true);
+            context.RefreshPreviousBoxOverlay?.Invoke();
+            ReportPreviousBoxStatus(result.Status);
+        }
+
+        internal bool ApplyPreviousBox()
+        {
+            PreviousBoxSearch search = previousBoxSearch;
+            YoloWorkerSmokeCandidate candidate = search?.Result?.Candidate;
+            if (candidate == null) return false;
+            if (!IsPreviousBoxTargetCurrent(search) || !ArePreviousBoxInputsCurrent(search))
+            {
+                ClearPreviousBox();
+                ReportPreviousBoxStatus("Unavailable");
+                return false;
+            }
+
+            // Consume the preview before invoking history or render callbacks.
+            previousBoxSearch = null;
+            bool trackedTransfer = RegisterPreviousBoxHistory("WpfCanvas.PreviousBox.Applied");
+            int index = context.ManualRois.Count;
+            context.ManualRois.Add(candidate.ToRectangle());
+            context.ManualRoiClassNames.Add(candidate.ClassName);
+            context.ManualRoiShapeKinds.Add(CanvasRoiShapeKind.Rectangle);
+            context.ManualRoiOverlayIds.Add(string.Empty);
+            context.SetPreviousBoxState?.Invoke(false, false);
+            context.ShowSavedLabelsWorkflowView?.Invoke();
+            context.RedrawReviewRois?.Invoke();
+            context.RefreshObjectListWithSelection?.Invoke(WpfObjectReviewItemRef.Manual(index));
+            if (!trackedTransfer) context.QueueActiveImageQueueStatusRefresh?.Invoke(false);
+            ReportPreviousBoxStatus("Applied");
+            return true;
+        }
+
+        internal void CancelPreviousBox() => CancelPreviousBox(reportStatus: true);
+
+        internal void CancelPreviousBox(bool reportStatus)
+        {
+            if (ClearPreviousBox() && reportStatus) ReportPreviousBoxStatus("Cancelled");
+        }
+
+        internal void InvalidatePreviousBoxIfNeeded()
+        {
+            if (previousBoxSearch != null && !IsPreviousBoxTargetCurrent(previousBoxSearch))
+                ClearPreviousBox();
+        }
+
+        private bool ClearPreviousBox()
+        {
+            if (previousBoxSearch == null) return false;
+            bool hadPreview = previousBoxSearch.Result?.Candidate != null;
+            previousBoxSearch = null;
+            context.SetPreviousBoxState?.Invoke(false, false);
+            if (hadPreview) context.RefreshPreviousBoxOverlay?.Invoke();
+            return true;
+        }
+
+        private bool IsPreviousBoxBlocked()
+            => context.IsLabelingStageActive?.Invoke() != true || context.IsPreviousBoxBlocked?.Invoke() == true
+                || context.IsOperationRunning?.Invoke() == true || context.HasWorkflowDraft?.Invoke() == true
+                || context.IsAnnotationLoadBlocked?.Invoke() == true || context.IsAnomalyDatasetPurpose?.Invoke() == true
+                || context.IsSegmentationDatasetPurpose?.Invoke() == true || isPreviousLabelImportRunning || isPasteRunning
+                || context.ManualRois.Count > 0 || context.ManualSegments.Count > 0 || context.PendingCandidateCountProvider?.Invoke() > 0;
+
+        private bool IsPreviousBoxTargetCurrent(PreviousBoxSearch search)
+            => search != null && !IsPreviousBoxBlocked() && ReferenceEquals(search.Data, context.DataProvider?.Invoke())
+                && string.Equals(search.RecipeName, context.RecipeNameProvider?.Invoke(), StringComparison.Ordinal)
+                && SamePath(search.Request.CurrentImage, context.ActiveImagePathProvider?.Invoke())
+                && SamePath(search.Request.PreviousImage, context.PreviousImagePathProvider?.Invoke())
+                && search.Request.Size == context.ActiveImageSizeProvider?.Invoke()
+                && search.Request.ClassNames.SequenceEqual(GetPreviousBoxClassNames(search.Data), StringComparer.Ordinal);
+
+        private static bool ArePreviousBoxInputsCurrent(PreviousBoxSearch search)
+        {
+            try
+            {
+                return search.Request.PreviousLabelPaths.SequenceEqual(
+                        YoloAnnotationService.GetCandidateLabelPaths(search.Request.PreviousImage, search.Data), StringComparer.OrdinalIgnoreCase)
+                    && search.Request.CurrentLabelPaths.SequenceEqual(
+                        YoloAnnotationService.GetCandidateLabelPaths(search.Request.CurrentImage, search.Data), StringComparer.OrdinalIgnoreCase)
+                    && search.Result.InputsAreCurrent();
+            }
+            catch (Exception error) when (PreviousBoxTransferService.IsInputError(error)) { return false; }
+        }
+
+        private static bool SamePath(string first, string second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+
+        private static string[] GetPreviousBoxClassNames(LabelingProjectData data)
+            => data.ClassNamedList?.Select(item => item?.Text).ToArray() ?? Array.Empty<string>();
+
+        private bool RegisterPreviousBoxHistory(string actionKey)
+        {
+            string action = OpenVisionLanguageService.T(actionKey);
+            if (context.RegisterPreviousBoxHistoryBeforeChange != null)
+                return context.RegisterPreviousBoxHistoryBeforeChange(action);
+
+            context.RegisterAnnotationHistoryBeforeChange?.Invoke(action);
+            return false;
+        }
+
+        private void ReportPreviousBoxStatus(string status)
+            => context.SetYoloCommandStatus?.Invoke(OpenVisionLanguageService.T("WpfCanvas.PreviousBox." + status), false);
+
+
         internal bool TryImportPreviousLabels()
         {
             if (isPreviousLabelImportRunning || context.IsLabelingStageActive?.Invoke() != true) return false;
@@ -195,7 +365,14 @@ namespace MvcVisionSystem
                 int count = rectangles.Count + segments.Count;
                 if (count == 0) return ReportImportFailure("WpfCanvas.PreviousLabels.Empty");
 
-                context.RegisterAnnotationHistoryBeforeChange?.Invoke(OpenVisionLanguageService.T("WpfCanvas.PreviousLabels.Name"));
+                ClearPreviousBox();
+
+                const string actionKey = "WpfCanvas.PreviousLabels.Name";
+                bool trackedTransfer = false;
+                if (segments.Count == 0)
+                    trackedTransfer = RegisterPreviousBoxHistory(actionKey);
+                else
+                    context.RegisterAnnotationHistoryBeforeChange?.Invoke(OpenVisionLanguageService.T(actionKey));
                 foreach (KeyValuePair<string, Rectangle> rectangle in rectangles)
                 {
                     context.ManualRois.Add(rectangle.Value);
@@ -217,7 +394,7 @@ namespace MvcVisionSystem
                 if (rectangles.Count > 0) context.RedrawReviewRois?.Invoke();
                 if (segments.Count > 0) context.RefreshPolygonOverlays?.Invoke();
                 context.RefreshObjectListWithSelection?.Invoke(imported);
-                context.QueueActiveImageQueueStatusRefresh?.Invoke(context.PendingCandidateCountProvider?.Invoke() > 0);
+                if (!trackedTransfer) context.QueueActiveImageQueueStatusRefresh?.Invoke(context.PendingCandidateCountProvider?.Invoke() > 0);
                 string status = string.Format(OpenVisionLanguageService.T("WpfCanvas.PreviousLabels.Imported"), Path.GetFileName(previousPath), count);
                 context.SetYoloCommandStatus?.Invoke(status, false);
                 context.AppendLog?.Invoke(status);
@@ -355,6 +532,11 @@ namespace MvcVisionSystem
     {
         internal Func<LabelingProjectData> DataProvider { get; init; }
         internal Func<string> PreviousImagePathProvider { get; init; }
+        internal Func<string> ActiveImagePathProvider { get; init; }
+        internal Func<string> RecipeNameProvider { get; init; }
+        internal Func<bool> IsPreviousBoxBlocked { get; init; }
+        internal Action<bool, bool> SetPreviousBoxState { get; init; }
+        internal Action RefreshPreviousBoxOverlay { get; init; }
         internal Func<bool> IsLabelingStageActive { get; init; }
         internal Func<bool> IsOperationRunning { get; init; }
         internal Func<bool> HasWorkflowDraft { get; init; }
@@ -373,6 +555,7 @@ namespace MvcVisionSystem
         internal MaskAnnotationService MaskAnnotationService { get; init; }
         internal Func<WpfObjectReviewItemRef, bool, string> MutationErrorProvider { get; init; }
         internal Action<string> RegisterAnnotationHistoryBeforeChange { get; init; }
+        internal Func<string, bool> RegisterPreviousBoxHistoryBeforeChange { get; init; }
         internal Action RedrawReviewRois { get; init; }
         internal Action<WpfObjectReviewItemRef> RefreshObjectListWithSelection { get; init; }
         internal Action RefreshPolygonOverlays { get; init; }
