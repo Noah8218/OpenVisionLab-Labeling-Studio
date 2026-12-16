@@ -2,7 +2,7 @@
 
 한 PC에서 산업 이미지에 라벨을 붙이고 모델을 학습하고 비교한 뒤 추론하는 Windows 데스크톱 도구입니다.
 
-[![버전 0.4.4](https://img.shields.io/badge/version-0.4.4-blue)](Directory.Build.props)
+[![버전 0.4.5](https://img.shields.io/badge/version-0.4.5-blue)](Directory.Build.props)
 ![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)
 ![.NET 8](https://img.shields.io/badge/.NET-8-512BD4)
 [![MIT License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -10,9 +10,13 @@
 
 [English](README.md) | 한국어
 
-![Smart Mask로 시작 박스를 그리고 후보를 확인해 확정한 뒤 저장하고 다음 이미지로 이동하는 화면](docs/tutorial/images/readme/ko/hero-smart-mask.gif)
+![Smart Mask로 캡슐을 한 알씩 확정해 파란 마스크가 20개까지 늘어나고, 사진을 다시 열어 저장 결과를 확인하는 모습](docs/tutorial/images/readme/ko/hero-smart-mask.gif)
 
-시작 박스를 그리면 MobileSAM 후보가 나오고, 후보를 확인해 마스크를 적용한 뒤 저장하고 다음 이미지로 이동합니다. [MP4 보기](docs/tutorial/images/readme/ko/hero-smart-mask.mp4). (대기 구간 생략) [빌드하고 시작하기](#3단계로-시작하기)
+**사진 한 장에 캡슐 20개, 한 알마다 마스크 하나.** 캡슐을 하나씩 박스로 감싸고 Smart Mask가 제안한 윤곽을 확인해 확정합니다. 라벨을 저장한 뒤 같은 사진을 다시 열어 마스크 20개를 확인합니다.
+
+[12초 영상 보기](docs/tutorial/images/readme/ko/hero-smart-mask.mp4) · [빌드하고 시작하기](#3단계로-시작하기)
+
+영상은 개발판에서 촬영해 공개판과 버튼 모양이나 이름이 다를 수 있습니다. 드래그 중간 동작과 대기 시간은 생략했습니다. [VisA](https://github.com/amazon-science/spot-diff) 사진에 앱에서 캡슐 윤곽을 표시했습니다. 원본은 Yang Zou 외 연구진이 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)으로 공개했습니다.
 
 ## 지원 작업
 
@@ -162,7 +166,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x6
 .\scripts\start-labeling-workbench.ps1 -AppMode Publish
 ```
 
-버전별 self-contained 폴더는 `artifacts\publish\Release\win-x64\0.4.4`입니다. portable ZIP을 새 폴더에 풀고 manifest를 검증한 뒤 `OpenVisionLab.LabelingStudio.exe`를 실행합니다. release manifest와 publish manifest는 소스와 빌드 식별 정보, 전체 payload의 SHA-256을 기록합니다.
+버전별 self-contained 폴더는 `artifacts\publish\Release\win-x64\0.4.5`입니다. portable ZIP을 새 폴더에 풀고 manifest를 검증한 뒤 `OpenVisionLab.LabelingStudio.exe`를 실행합니다. release manifest와 publish manifest는 소스와 빌드 식별 정보, 전체 payload의 SHA-256을 기록합니다.
 
 기본 런처는 `Directory.Build.props`의 버전으로 Publish 폴더를 찾으므로 기본 번들에는 로컬 설정이 필요하지 않습니다. 지정한 `-ConfigPath`, `config/labeling-runtime.local.json`, 예제 설정 순서로 적용합니다. 사용자 지정 번들은 [런처 설정](docs/tutorial/BUILD_AND_RUNTIME.md#launcher-configuration)을 참고하세요.
 
@@ -171,7 +175,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x6
 기존 패키지를 변경하지 않고 검증합니다.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x64.ps1 -Configuration Release -ReleaseVersion 0.4.4 -VerifyOnly
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x64.ps1 -Configuration Release -ReleaseVersion 0.4.5 -VerifyOnly
 ```
 
 ### 환경 점검 CLI
@@ -207,8 +211,9 @@ OpenVisionLab.LabelingStudio.exe --environment-self-test --json
 
 ## 버전
 
-현재 버전: **0.4.4** ([버전 원본](Directory.Build.props)), [버전 이력](RELEASE_NOTES.md)
+현재 버전: **0.4.5** ([버전 원본](Directory.Build.props)), [버전 이력](RELEASE_NOTES.md)
 
+- **0.4.5** — 캡슐 20개를 한 장에서 라벨링하는 예시로 README를 갱신했습니다. 앱의 동작은 그대로입니다.
 - **0.4.4** — 라벨 가져오기에서 고른 분할을 가져온 이미지의 배정으로 저장해, 레시피를 다시 열어도 비율로 다시 나누지 않습니다. README에 실제 PCB 이미지(VisA PCB4) 결과를 더했습니다.
 - **0.4.3** — 여러 YOLOv8/YOLO11 모델을 같은 데이터로 한 대기열에서 차례로 학습하고, 대기열이 끝나면 테스트 분할로 평가합니다. 모델 비교는 A와 B의 차이, 클래스별 AP, 신뢰도별 F1과 재현율, 이미지별 판정 일치를 보여 주고, 같은 데이터 버전에서 평가한 모델 중 하나를 추천합니다. 고른 모델은 두 엔진 중 어느 쪽에서든 검사 모델로 지정할 수 있고, 되돌리기는 이전 모델과 엔진을 함께 복원합니다. 테스트용 와셔 데이터로만 확인했습니다.
 - **0.4.2** — 엣지 추론 실행 구성(`Runtime/Edge`)에 운영 기능을 더했습니다. 단계별 프레임 파이프라인, 대체 경로(TensorRT, CPU의 OpenVINO, 부품을 수동 검사로 보류하는 룰 검사), 품질과 GPU 지표, 알람, shadow 비교와 승격 관문과 롤백을 갖춘 릴리스 관리, 재라벨링용 사례 캡처, OPC UA 인증서 보안, 라인별 파라미터 템플릿, C++/CUDA 실행 경로가 들어갔습니다. 요청 측 연결이 끊겨도 워커가 다시 접속합니다. 데스크톱 앱의 동작과 파일 형식은 바뀌지 않았고, 이 구성은 아직 시뮬레이터와 테스트용 데이터로만 확인했습니다.

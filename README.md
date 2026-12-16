@@ -2,7 +2,7 @@
 
 A Windows desktop tool for labeling industrial images, training and comparing models, and running inference on one PC.
 
-[![Version 0.4.4](https://img.shields.io/badge/version-0.4.4-blue)](Directory.Build.props)
+[![Version 0.4.5](https://img.shields.io/badge/version-0.4.5-blue)](Directory.Build.props)
 ![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)
 ![.NET 8](https://img.shields.io/badge/.NET-8-512BD4)
 [![MIT License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -10,9 +10,13 @@ A Windows desktop tool for labeling industrial images, training and comparing mo
 
 English | [한국어](README.ko.md)
 
-![Smart Mask: starting box, AI candidate, confirmation, then save and next](docs/tutorial/images/readme/en/hero-smart-mask.gif)
+![Smart Mask labels 20 capsules individually and restores all 20 masks when the photo reopens](docs/tutorial/images/readme/ko/hero-smart-mask.gif)
 
-Draw a starting box, review the MobileSAM candidate, apply the mask, then save and advance. [Watch the MP4](docs/tutorial/images/readme/en/hero-smart-mask.mp4). (Idle time omitted.) [Build and try it](#try-it-in-3-steps)
+**One photo, 20 separate masks.** Draw a box around each capsule, check the outline proposed by Smart Mask and confirm it. Save the labels, then reopen the photo to check all 20 masks.
+
+[Watch the 12-second MP4](docs/tutorial/images/readme/ko/hero-smart-mask.mp4) · [English interface example](docs/tutorial/images/readme/en/hero-smart-mask.mp4) · [Build and try it](#try-it-in-3-steps)
+
+The demo uses the Korean interface of a development build. Controls may look different in the public version. It omits drag motion and waiting time. Photo from [VisA](https://github.com/amazon-science/spot-diff) by Yang Zou et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The capsule outlines were added in the app.
 
 ## Supported tasks
 
@@ -162,7 +166,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x6
 .\scripts\start-labeling-workbench.ps1 -AppMode Publish
 ```
 
-The versioned self-contained folder is `artifacts\publish\Release\win-x64\0.4.4`. Extract the portable ZIP into a new folder, verify the manifests, then run `OpenVisionLab.LabelingStudio.exe`. The release and publish manifests record source/build identity and the full payload's SHA-256 hashes.
+The versioned self-contained folder is `artifacts\publish\Release\win-x64\0.4.5`. Extract the portable ZIP into a new folder, verify the manifests, then run `OpenVisionLab.LabelingStudio.exe`. The release and publish manifests record source/build identity and the full payload's SHA-256 hashes.
 
 The example launcher resolves the Publish folder from the version in `Directory.Build.props`; no local configuration is needed for the default bundle. An explicit `-ConfigPath` takes precedence over `config/labeling-runtime.local.json`, which takes precedence over the example. See [launcher configuration](docs/tutorial/BUILD_AND_RUNTIME.md#launcher-configuration) for custom bundles.
 
@@ -171,7 +175,7 @@ The example launcher resolves the Publish folder from the version in `Directory.
 Verify the existing package without changing it:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x64.ps1 -Configuration Release -ReleaseVersion 0.4.4 -VerifyOnly
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-win-x64.ps1 -Configuration Release -ReleaseVersion 0.4.5 -VerifyOnly
 ```
 
 ### Environment check CLI
@@ -207,8 +211,9 @@ See [Runtime limitations](docs/tutorial/BUILD_AND_RUNTIME.md#limitations) for ar
 
 ## Version
 
-Current version: **0.4.4** ([version source](Directory.Build.props)), [Release notes](RELEASE_NOTES.md)
+Current version: **0.4.5** ([version source](Directory.Build.props)), [Release notes](RELEASE_NOTES.md)
 
+- **0.4.5** — The README now shows how to label 20 capsules in one photo. Application behavior is unchanged.
 - **0.4.4** — Label import now saves the split chosen for imported images, so reopening the recipe no longer re-splits them by percentage. Adds results on real PCB images (VisA PCB4) to this README.
 - **0.4.3** — Trains several YOLOv8/YOLO11 models in one queue on the same data and evaluates them on the test split when the queue finishes. Model comparison shows the difference between A and B, AP by class, F1 and recall by confidence, and per-image agreement, and recommends a model among those evaluated on the same dataset version. The chosen model can be set as the inspection model on either engine, and Undo restores the previous model and engine. Verified on the synthetic washer dataset only.
 - **0.4.2** — Extends the edge inference runtime (`Runtime/Edge`) for operation: a staged frame pipeline, a fallback chain (TensorRT, OpenVINO on the CPU, then a rule check that holds parts for manual inspection), quality, GPU and alert monitoring, a release registry with shadow comparison, a promotion gate and rollback, case capture for relabeling, OPC UA certificate security, per-line parameter templates, and a native C++/CUDA path. The worker now reconnects when the requester link drops. Desktop application behavior and file formats are unchanged; the runtime is still tested only against a simulator and synthetic data.

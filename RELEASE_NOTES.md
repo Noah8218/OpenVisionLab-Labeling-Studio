@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.5 — 2026-12-16
+
+- Updated both READMEs with a 12-second Smart Mask demo showing 20 individually confirmed capsule masks, saving and reopening. The recording uses a development build. Application features, label formats and runtime requirements are unchanged from 0.4.4.
+
 ## 0.4.4 — 2026-11-22
 
 - Label import: the split chosen when importing labels is now saved as each imported image's split assignment, together with the dataset split file. Before, reopening the recipe re-split the imported images by the validation and test percentages. All import formats share the step that applies this; a focused test covers the YOLO import. The fixed build was not re-checked in the running app.
